@@ -103,7 +103,8 @@ continues the op.
 ```bash
 export AGENTKV_ACCOUNT_KEY=ak_...  AGENTKV_ENCRYPTION_KEY=0x...
 export AGENTKV_TOPOFF=key          # optional: AGENTKV_PREPAY_WATERMARK / AGENTKV_PREPAY_TOPOFF
-export AGENTKV_PAYER_KEY=0x...     # the paying wallet; omit to use your local wallet.json
+# AGENTKV_PAYER_KEY is the paying wallet: set it from a secret manager or shell profile,
+# not by typing it. Omit it to use your local wallet.json.
 export AGENTKV_MAX_SESSION_SPEND_USD=5
 agentkv set mykey '{"hello":"world"}'   # tops itself off when credits run low
 ```
@@ -120,6 +121,10 @@ deposit once with `agentkv account fund`. This stops a typo'd key from being fun
 Coinbase is retiring AWAL. Use `AGENTKV_TOPOFF=key`, or wallet mode to pay per call. SDK users
 can still plug in their own `topoffPayer` / `opInlinePayer`; see
 [`client/README.md`](./client/README.md).
+
+**Check `AGENTKV_PREPAY_TOPOFF` when upgrading.** It was a ceiling and the server's $1 quote was
+what got paid; it is now the exact amount of every top-up. `AGENTKV_MAX_SPEND_USD` does not apply
+to top-ups; `AGENTKV_MAX_SESSION_SPEND_USD` does.
 
 Funding the paying wallet from Coinbase Wallet MCP is described in
 [`cli/README.md`](./cli/README.md#funding-with-coinbase-wallet-mcp).

@@ -3,8 +3,8 @@
 The TypeScript SDK for [AgentKV](https://github.com/agentx402-ai/agentkv) — an agent-native,
 encrypted key-value store paid per request over [x402](https://x402.org). **Wallet-native by
 default** — your wallet address is the namespace, no signup — with an opt-in **account-key mode**
-(an `ak_…` bearer token that owns the namespace, decoupled from the paying wallet) for managed
-wallets that can't sign. Values are **encrypted client-side** (AES-256-GCM) before they leave your
+(an `ak_…` bearer token that owns the namespace, decoupled from the paying wallet) for when a
+separate wallet pays. Values are **encrypted client-side** (AES-256-GCM) before they leave your
 process, so the server is zero-knowledge.
 
 ```bash
@@ -34,7 +34,7 @@ const credits = await kv.balance();
 > returns `v ∈ {0, 1}` throws `invalid_config` rather than silently deriving different key
 > material — those signers must pin an explicit `encryptionKey` too.
 
-### Account-key mode (managed wallets that can't sign)
+### Account-key mode (a separate wallet pays)
 
 Pass an `ak_…` bearer token plus a **local** encryption key instead of a wallet. The bearer owns
 the namespace and its prepaid credits; any signing wallet funds it (the payer funds, the bearer

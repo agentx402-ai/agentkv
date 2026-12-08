@@ -200,6 +200,18 @@ describe("AGENTKV_TOPOFF=key (account-key auto top-off)", () => {
     expect(run).toThrow(expect.objectContaining({ code: "invalid_config" }));
   });
 
+  // The trap for an upgrader: with awal this setting was a ceiling (the server quoted $1),
+  // with a key it is the amount actually deposited, every time.
+  it("warns an awal upgrader that AGENTKV_PREPAY_TOPOFF is now the exact amount", () => {
+    const run = () => build(accountEnv({ AGENTKV_TOPOFF: "awal", AGENTKV_PREPAY_TOPOFF: "20" }));
+    expect(run).toThrow(/AGENTKV_PREPAY_TOPOFF.*exact/);
+    expect(run).toThrow(/\$20/);
+  });
+
+  it("says nothing about the amount when AGENTKV_PREPAY_TOPOFF is unset", () => {
+    expect(() => build(accountEnv({ AGENTKV_TOPOFF: "awal" }))).not.toThrow(/PREPAY_TOPOFF/);
+  });
+
   it.each(["awal", "venmo"])("any AGENTKV_INLINE value (%s) is rejected as removed", (value) => {
     const run = () => build(accountEnv({ AGENTKV_INLINE: value }));
     expect(run).toThrow(/removed/);

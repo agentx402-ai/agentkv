@@ -1,6 +1,6 @@
 ---
 name: agentkv
-description: Use AgentKV to read and write persistent, encrypted key-value data that survives across sessions. Wallet-native by default (your wallet is the namespace, no signup), with an opt-in account-key (ak_ bearer token) mode for managed wallets that can't sign; paid in USDC via x402, zero-knowledge to the server. Use for durable cross-session memory and shared fleet state; for secrets/credentials use the secret-safe tools (set_from_env/set_from_file, get_to_file/run_with_secret) so the plaintext never enters the model context.
+description: Use AgentKV to read and write persistent, encrypted key-value data that survives across sessions. Wallet-native by default (your wallet is the namespace, no signup), with an opt-in account-key (ak_ bearer token) mode where a separate wallet pays; paid in USDC via x402, zero-knowledge to the server. Use for durable cross-session memory and shared fleet state; for secrets/credentials use the secret-safe tools (set_from_env/set_from_file, get_to_file/run_with_secret) so the plaintext never enters the model context.
 ---
 
 # AgentKV Skill
@@ -42,7 +42,7 @@ The `agentkv` MCP server exposes twelve tools — eight core, plus four **secret
 | `agentkv_set` | Write an encrypted value under a key. Accepts an optional TTL (days). | ~$0.005 USDC |
 | `agentkv_get` | Read and decrypt a value by key. Sliding TTL resets expiry by default. | ~$0.003 USDC |
 | `agentkv_delete` | Delete a key immediately. | Free |
-| `agentkv_deposit` | Deposit USDC credits to the wallet's namespace to pre-fund operations. **Refused in account-key mode** (a managed account has no wallet — fund it via `<endpoint>/account/deposit`). | USDC purchase |
+| `agentkv_deposit` | Deposit USDC credits to the wallet's namespace to pre-fund operations. **Refused in account-key mode** (the account has no wallet): rely on `AGENTKV_TOPOFF=key`, or ask the user to run `agentkv account fund <usd>`. | USDC purchase |
 | `agentkv_balance` | Check the current USDC credit balance for the wallet namespace. | Free |
 | `agentkv_wallet_address` | Return the wallet address (namespace identifier). Informational. | Free |
 | `agentkv_fund` | Return a card→USDC onramp URL that delivers USDC to the wallet on Base. Builds a URL only — no payment is made. **Refused in account-key mode** (no wallet to buy USDC into). | Free |

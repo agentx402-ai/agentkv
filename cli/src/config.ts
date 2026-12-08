@@ -262,9 +262,14 @@ export function clientFromConfig(
     );
   }
   if (cfg.topoff === "awal") {
+    // With awal this was only a ceiling; with a key it is what gets deposited.
+    const amountNote =
+      cfg.prepayTopoffUsd === undefined
+        ? ""
+        : `. Check AGENTKV_PREPAY_TOPOFF first: it is now the exact amount deposited each time ($${cfg.prepayTopoffUsd}), no longer a ceiling`;
     throw new AgentKVError(
       "AGENTKV_TOPOFF=awal: AWAL is being retired by Coinbase. Use AGENTKV_TOPOFF=key with " +
-        "AGENTKV_PAYER_KEY (or an existing local wallet)",
+        `AGENTKV_PAYER_KEY (or an existing local wallet)${amountNote}`,
       "invalid_config",
       0,
     );
@@ -280,7 +285,7 @@ export function clientFromConfig(
     maxSessionSpendUsd: cfg.maxSessionSpendUsd,
   };
 
-  // Account-key mode (managed wallets that can't sign) is OPT-IN. It's selected iff:
+  // Account-key mode (the paying wallet is separate from the identity) is OPT-IN. It's selected iff:
   //   (AGENTKV_ACCOUNT_KEY env is set) OR (an account.json file exists AND no
   //    AGENTKV_PRIVATE_KEY env is set).
   // i.e. an explicit wallet key (AGENTKV_PRIVATE_KEY) always wins over a stored account

@@ -81,7 +81,7 @@ paid automatically from credits.
 Funding the wallet from Coinbase Wallet MCP is described in the skill.
 
 See the [skill](./agentkv/skills/agentkv/SKILL.md) for the full tool reference, pricing, spend-cap
-guidance, account-key/managed-wallet setup, and the shared-fleet-state pattern.
+guidance, account-key setup, and the shared-fleet-state pattern.
 
 ## Layout
 

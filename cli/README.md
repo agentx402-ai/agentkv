@@ -95,10 +95,11 @@ Secrets come from the environment or the local keystore only — never from a CL
 from the config file. Command-line arguments are readable by other processes (`ps`,
 `/proc/<pid>/cmdline`) and are written to shell history, so no command takes a key as an
 argument. To fund a decoupled account from a wallet other than the configured one, put that
-payer key in `AGENTKV_PAYER_KEY`:
+payer key in `AGENTKV_PAYER_KEY`, set by your shell profile or a secret manager (an inline
+`AGENTKV_PAYER_KEY=…` prefix is recorded in shell history):
 
 ```bash
-AGENTKV_PAYER_KEY=0x… agentkv account fund 5
+agentkv account fund 5     # with AGENTKV_PAYER_KEY already in the environment
 ```
 
 Non-secret defaults set via `agentkv config` persist to `~/.agentkv/config.json`, which is read
@@ -126,7 +127,8 @@ to persist your settings again.
 For the long-lived `agentkv mcp` server, set **both** `AGENTKV_MAX_SPEND_USD` and
 `AGENTKV_MAX_SESSION_SPEND_USD` — see MCP server below.
 
-A top-off signs a deposit of exactly `AGENTKV_PREPAY_TOPOFF`. If the payer cannot cover it, the
+A top-off signs a deposit of exactly `AGENTKV_PREPAY_TOPOFF` (before 0.5.0 it was only a ceiling,
+so check it when upgrading). `AGENTKV_MAX_SPEND_USD` does not apply to top-ups. If the payer cannot cover it, the
 op fails with `account_topoff_failed`, and the message names the payer address to fund.
 `AGENTKV_INLINE` and `AGENTKV_TOPOFF=awal` were removed in 0.5.0 and are rejected.
 
@@ -140,8 +142,8 @@ Claude Desktop / Code / Cursor and any MCP client.
 
 In account-key mode (`AGENTKV_ACCOUNT_KEY` set, or a stored account with no `AGENTKV_PRIVATE_KEY`)
 the two wallet-funding tools — `agentkv_deposit` and `agentkv_fund` — refuse with a structured
-error, since a managed account has no wallet to deposit or buy USDC into; fund it by depositing to
-`<endpoint>/account/deposit` from a signing wallet instead.
+error, since the account has no wallet to deposit or buy USDC into; use `AGENTKV_TOPOFF=key`, or
+run `agentkv account fund <usd>`.
 
 Because the MCP server is a long-lived process handling many calls over its lifetime, set
 **both** `AGENTKV_MAX_SPEND_USD` and `AGENTKV_MAX_SESSION_SPEND_USD` (see Configuration above) —

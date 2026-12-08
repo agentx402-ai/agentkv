@@ -8,6 +8,13 @@ All notable changes to AgentKV are documented here. The format follows
 
 Coinbase ends support for AWAL on 2027-01-15. This release removes it.
 
+### Changed (breaking)
+
+- **`AGENTKV_PREPAY_TOPOFF` is now the exact amount of every top-up.** With `awal` it was only a
+  ceiling, and the server's quote ($1) was what got paid. Check it before switching to `key`: a
+  value of `20` now deposits $20 each time. `AGENTKV_MAX_SPEND_USD` does not apply to top-ups;
+  only `AGENTKV_MAX_SESSION_SPEND_USD` limits them.
+
 ### Removed (breaking)
 
 - **`AGENTKV_TOPOFF=awal`** is now an `invalid_config` error. Use `AGENTKV_TOPOFF=key` and set
