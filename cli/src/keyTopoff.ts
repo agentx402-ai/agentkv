@@ -38,7 +38,6 @@ export function keyTopoffPayer(opts: KeyTopoffOptions) {
         endpoint: opts.endpoint,
         network: opts.network,
       }));
-  const origin = new URL(opts.endpoint).origin;
 
   return async (req: TopoffPayerRequest): Promise<void> => {
     let url: URL;
@@ -47,7 +46,7 @@ export function keyTopoffPayer(opts: KeyTopoffOptions) {
     } catch {
       throw new Error("key top-off: depositUrl is not a valid URL");
     }
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(opts.endpoint).origin) {
       throw new Error("key top-off: refusing to pay an origin other than the configured endpoint");
     }
     // Accept both the /v1 default and the legacy unversioned path.
