@@ -75,8 +75,10 @@ paid automatically from credits.
 > **Account-key mode.** AgentKV also supports an opt-in **account-key** mode (an `ak_…` bearer
 > token owns the namespace; a separate wallet pays). In that mode `agentkv_deposit` and
 > `agentkv_fund` are disabled (they refuse with a structured error). Fund the account with
-> `agentkv account fund <usd>`, or set `AGENTKV_TOPOFF=key` in the server's environment so it
-> tops itself up from the payer wallet. See the skill's **Account-key mode** section.
+> `agentkv account fund <usd>`. `AGENTKV_TOPOFF=key` makes the server top itself up from the payer
+> wallet, but the plugin does not pass that setting itself: it applies when you run `agentkv mcp`
+> yourself, or when your host passes your environment through. See the skill's **Account-key mode**
+> section.
 
 Funding the wallet from Coinbase Wallet MCP is described in the skill.
 

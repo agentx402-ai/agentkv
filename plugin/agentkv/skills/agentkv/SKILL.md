@@ -142,6 +142,8 @@ in account mode, there's no wallet to derive one from). The account is the names
 writes carry only the bearer and debit prepaid credits. It stays zero-knowledge to the server.
 
 With `AGENTKV_TOPOFF=key` also set, the server deposits from the payer wallet when credits run low.
+The plugin does not pass that setting (or `AGENTKV_PAYER_KEY`) itself; it applies only if the server's
+environment has it.
 Without it, on an insufficient-credits error ask the user to run `agentkv account fund <usd>`, then
 retry. `AGENTKV_TOPOFF=awal` and `AGENTKV_INLINE` are no longer supported.
 
