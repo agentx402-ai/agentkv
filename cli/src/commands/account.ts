@@ -4,7 +4,7 @@ import { parseFlags } from "../args";
 import { readConfigFile, resolveConfig } from "../config";
 import { accountPath, createStoredAccount, peekStoredAccount } from "../keystore";
 import { EXIT, printError, printJson, type Writer } from "../output";
-import { resolvePayerKey } from "../payerKey";
+import { payerAddress, resolvePayerKey } from "../payerKey";
 
 // `agentkv account` — opt-in account-key mode for MANAGED wallets that cannot sign
 // (e.g. awal). An account authenticates with an opaque `ak_…` bearer token + a LOCAL
@@ -90,6 +90,10 @@ export async function runAccount(
       return EXIT.OK;
     }
 
+    // The wallet that would pay for a deposit — the address to send USDC to.
+    const payer = payerAddress(env);
+    const payerField = payer ? { payerAddress: payer } : {};
+
     if (reveal) {
       if (envAccount) {
         // Env source: the raw key is already in the environment — echo it (with --reveal)
@@ -147,6 +151,7 @@ export async function runAccount(
       printJson(io.stdout, {
         configured: true,
         source: "AGENTKV_ACCOUNT_KEY env",
+        ...payerField,
         note: "Account configured from the environment (AGENTKV_ACCOUNT_KEY). Its account key + encryption key are unrecoverable — back them up. Use --reveal to print them.",
         ...(balance !== undefined ? { balance } : {}),
         ...(balanceError ? { balanceError } : {}),
@@ -156,6 +161,7 @@ export async function runAccount(
     printJson(io.stdout, {
       source: "local account file",
       path: stored!.path,
+      ...payerField,
       note: "Back up this file — its account key + encryption key are unrecoverable. Use --reveal to print them.",
       ...(balance !== undefined ? { balance } : {}),
       ...(balanceError ? { balanceError } : {}),

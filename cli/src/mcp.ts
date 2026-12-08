@@ -7,6 +7,7 @@ import { clientFromConfig, readConfigFile, resolveConfig } from "./config.js";
 import { peekStoredAccount } from "./keystore.js";
 import { getOnrampProvider } from "./onramp.js";
 import type { Writer } from "./output.js";
+import { payerAddress } from "./payerKey.js";
 import {
   forbiddenEnvKey,
   readEnvSecret,
@@ -80,6 +81,9 @@ export function buildMcpServer(
   // (there is no real address to send a card purchase to) and agentkv_wallet_address reports
   // account-key mode instead of the raw undefined.
   accountMode = false,
+  // Account mode only: the public address of the wallet that pays for top-ups, if one
+  // resolves. Derived by the caller BEFORE the key variables are scrubbed.
+  payer?: `0x${string}`,
 ): McpServer {
   const server = new McpServer({ name: "agentkv", version: VERSION });
 
@@ -256,7 +260,13 @@ export function buildMcpServer(
               ? {
                   mode: "account-key",
                   address: null,
-                  note: "account-key mode has no wallet address; the account is identified by its bearer key",
+                  ...(payer ? { payerAddress: payer } : {}),
+                  note:
+                    "account-key mode has no wallet address; the account is identified by its bearer key" +
+                    (payer
+                      ? ". To top up, send USDC on Base to payerAddress (the paying wallet, not the account); " +
+                        "it reaches the account through AGENTKV_TOPOFF=key or 'agentkv account fund <usd>'"
+                      : ""),
                 }
               : { address: client.address },
           ),
@@ -571,6 +581,8 @@ export async function startMcp(
   // report account-key mode from agentkv_wallet_address. Read BEFORE scrubbing env.
   const accountMode =
     cfg.accountKey != null || (cfg.privateKey == null && peekStoredAccount(env) != null);
+  // Same ordering rule: the payer key is about to be scrubbed.
+  const payer = accountMode ? payerAddress(env) : undefined;
   // Drop the wallet/encryption key from the server's own env once the client has
   // captured them, so set_from_env / a /proc read can't surface them to the model.
   // (Defense-in-depth — readEnvSecret/readFileSecret refuse these directly too.)
@@ -583,6 +595,7 @@ export async function startMcp(
       config: cfg.onrampConfig ?? {},
     },
     accountMode,
+    payer,
   );
   const transport = new StdioServerTransport();
   await server.connect(transport);

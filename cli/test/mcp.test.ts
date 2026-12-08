@@ -150,8 +150,8 @@ describe("MCP account-key mode awareness", () => {
       ...over,
     };
   }
-  const toolsFor = (client: any, accountMode: boolean) =>
-    (buildMcpServer(client, ONRAMP, accountMode) as any)._registeredTools;
+  const toolsFor = (client: any, accountMode: boolean, payerAddress?: `0x${string}`) =>
+    (buildMcpServer(client, ONRAMP, accountMode, payerAddress) as any)._registeredTools;
 
   it("wallet mode: wallet_address returns the real address and fund builds a real onramp URL", async () => {
     const tools = toolsFor(fakeClient(), false);
@@ -195,6 +195,23 @@ describe("MCP account-key mode awareness", () => {
     expect(body.note).toMatch(/bearer key/i);
     // The misleading zero-address sentinel must NOT be surfaced.
     expect(res.content[0].text).not.toContain(ZERO);
+  });
+
+  it("account mode with a payer: wallet_address says where to send USDC for top-ups", async () => {
+    const PAYER = "0x2222222222222222222222222222222222222222";
+    const tools = toolsFor(fakeClient({ address: undefined }), true, PAYER);
+    const body = JSON.parse((await tools.agentkv_wallet_address.handler({}, {})).content[0].text);
+    expect(body.address).toBeNull();
+    expect(body.payerAddress).toBe(PAYER);
+    expect(body.note).toMatch(/USDC on Base/);
+    // Sending there funds the payer, not the account — the note must not blur the two.
+    expect(body.note).toMatch(/account fund|AGENTKV_TOPOFF=key/);
+  });
+
+  it("account mode without a payer: no payerAddress field", async () => {
+    const tools = toolsFor(fakeClient({ address: undefined }), true);
+    const body = JSON.parse((await tools.agentkv_wallet_address.handler({}, {})).content[0].text);
+    expect(body).not.toHaveProperty("payerAddress");
   });
 
   it("account mode: fund REFUSES (isError account_mode) with deposit instructions, NO burn-address URL", async () => {

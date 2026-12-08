@@ -367,6 +367,49 @@ describe("account show", () => {
   });
 });
 
+describe("account show: the payer address to fund", () => {
+  const PAYER_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
+  const client = { balance: vi.fn(async () => 0) };
+  const base = { AGENTKV_ACCOUNT_KEY: `ak_${"a".repeat(64)}` };
+
+  async function show(env: NodeJS.ProcessEnv) {
+    const io = makeIo();
+    const code = await runCli(["account", "show"], {
+      env,
+      client: client as never,
+      stdout: io.stdout,
+      stderr: io.stderr,
+    });
+    return { code, io };
+  }
+
+  it("includes the payer's address and never the key", async () => {
+    const env = tmpEnv({ ...base, AGENTKV_PAYER_KEY: PAYER_PK });
+    try {
+      const { code, io } = await show(env);
+      expect(code).toBe(0);
+      expect(io.outJson().payerAddress).toBe(privateKeyToAccount(PAYER_PK).address);
+      expect(io.out.join("") + io.err.join("")).not.toContain(PAYER_PK);
+    } finally {
+      clean(env);
+    }
+  });
+
+  it("omits it when no payer resolves, and does not fail on a malformed one", async () => {
+    const cases: Record<string, string>[] = [{}, { AGENTKV_PAYER_KEY: "0x123" }];
+    for (const extra of cases) {
+      const env = tmpEnv({ ...base, ...extra });
+      try {
+        const { code, io } = await show(env);
+        expect(code).toBe(0);
+        expect(io.outJson()).not.toHaveProperty("payerAddress");
+      } finally {
+        clean(env);
+      }
+    }
+  });
+});
+
 describe("account fund", () => {
   // A fixed payer wallet (deliberately separate from the configured account).
   const PAYER = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it, vi } from "vitest";
 import { startMcp } from "../src/mcp";
 
@@ -154,6 +155,38 @@ describe("MCP server lifecycle", () => {
       const f = await client.callTool({ name: "agentkv_fund", arguments: {} });
       expect(f.isError).toBe(true);
       expect(JSON.parse((f.content as Array<{ text: string }>)[0].text).code).toBe("account_mode");
+    } finally {
+      await client.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  // The payer address is derived at start-up: the server then deletes AGENTKV_PAYER_KEY
+  // from its env, so deriving it any later would silently drop it.
+  it("account-key env with AGENTKV_TOPOFF=key → wallet_address reports the payer address", async () => {
+    const home = mkdtempSync(join(tmpdir(), "agentkv-payer-"));
+    const payerKey = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [CLI_PATH, "mcp"],
+      env: {
+        ...process.env,
+        AGENTKV_HOME: home,
+        AGENTKV_ENDPOINT: "https://example.invalid",
+        AGENTKV_ACCOUNT_KEY: `ak_${"a".repeat(64)}`,
+        AGENTKV_ENCRYPTION_KEY: `0x${"b".repeat(64)}`,
+        AGENTKV_PRIVATE_KEY: "",
+        AGENTKV_TOPOFF: "key",
+        AGENTKV_PAYER_KEY: payerKey,
+      },
+    });
+    const client = new Client({ name: "test-client", version: "0.0.1" });
+    try {
+      await client.connect(transport);
+      const wa = await client.callTool({ name: "agentkv_wallet_address", arguments: {} });
+      const text = (wa.content as Array<{ text: string }>)[0].text;
+      expect(JSON.parse(text).payerAddress).toBe(privateKeyToAccount(payerKey).address);
+      expect(text).not.toContain(payerKey);
     } finally {
       await client.close();
       rmSync(home, { recursive: true, force: true });

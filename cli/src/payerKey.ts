@@ -2,6 +2,7 @@
 //
 // Shared by `agentkv account fund` and the AGENTKV_TOPOFF=key payer, so manual and
 // automatic funding can never spend from different wallets.
+import { privateKeyToAccount } from "viem/accounts";
 import { getOrCreateStoredWallet, peekStoredWallet } from "./keystore";
 
 const PAYER_KEY_RE = /^0x[0-9a-fA-F]{64}$/;
@@ -34,4 +35,18 @@ export function resolvePayerKey(env: NodeJS.ProcessEnv): `0x${string}` | undefin
   // funding never mints a fresh, unfunded wallet as a side effect.
   if (peekStoredWallet(env)) return getOrCreateStoredWallet(env).privateKey;
   return undefined;
+}
+
+/**
+ * The payer's PUBLIC address, for telling a user where to send USDC. Informational
+ * only: a payer that cannot be resolved yields undefined rather than an error (the
+ * paths that actually spend call resolvePayerKey and fail loudly).
+ */
+export function payerAddress(env: NodeJS.ProcessEnv): `0x${string}` | undefined {
+  try {
+    const key = resolvePayerKey(env);
+    return key ? privateKeyToAccount(key).address : undefined;
+  } catch {
+    return undefined;
+  }
 }
