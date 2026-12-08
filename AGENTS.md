@@ -64,8 +64,13 @@ Client code here authorizes real USDC payments. Two invariants are load-bearing:
    closes a race where a concurrent op could auto-fund a typo'd key. The deterministic
    regressions in `client/test/account-topoff.test.ts` (setter-trap window tests) pin
    it; if your change breaks one, the change is wrong, not the test.
-2. **Spend caps.** `maxSpendUsd` / `AGENTKV_MAX_SPEND_USD` must bound every path that
-   can spend, including payer-hook ceilings (`--max-amount` handed to the hook). A cap must
+2. **Spend caps.** `maxSpendUsd` / `AGENTKV_MAX_SPEND_USD` bounds each operation's price and
+   explicit deposits. It deliberately does NOT bound automatic top-ups, which are credit purchases
+   rather than per-op charges: those are bounded by the configured top-off amount (the hook ceiling,
+   `maxAmountAtomic`) and by `maxSessionSpendUsd` / `AGENTKV_MAX_SESSION_SPEND_USD`, which must
+   cover every spend of the client's own budget. `fundAccount()` is outside both caps because an
+   external signer pays (`agentkv account fund` checks them itself). `agentkv mcp` refuses to start
+   `AGENTKV_TOPOFF=key` without a session cap. A cap must
    also fail closed on malformed input — a `NaN`/`Infinity`/negative/non-number value throws
    `invalid_config` at construction and when read from `config.json`, never silently becomes
    "unlimited" — and hold under concurrency: the session cap is enforced with a synchronous

@@ -26,7 +26,8 @@ Coinbase ends support for AWAL on 2027-01-15. This release removes it.
 
 - **`AGENTKV_TOPOFF=key`**: automatic account top-up signed with a private key (`AGENTKV_PAYER_KEY`,
   then `AGENTKV_PRIVATE_KEY`, then the stored wallet). Each top-up deposits exactly
-  `AGENTKV_PREPAY_TOPOFF`, which must be a whole number of dollars.
+  `AGENTKV_PREPAY_TOPOFF`, which must be a whole number of dollars. `agentkv mcp` will not start it
+  without `AGENTKV_MAX_SESSION_SPEND_USD`.
 - `agentkv_wallet_address` and `agentkv account show` report the paying wallet's `payerAddress` in
   account-key mode.
 - Guide for funding the paying wallet from Coinbase Wallet MCP.

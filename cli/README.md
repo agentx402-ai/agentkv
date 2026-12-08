@@ -116,7 +116,7 @@ to persist your settings again.
 | `AGENTKV_ENDPOINT` | Worker URL; defaults to `https://api.agentx402.ai`. |
 | `AGENTKV_NETWORK` | `eip155:8453` (Base mainnet, default) or `eip155:84532` (Base Sepolia). |
 | `AGENTKV_MAX_SPEND_USD` | Per-operation USD spend cap. |
-| `AGENTKV_MAX_SESSION_SPEND_USD` | Cumulative, instance-lifetime USD cap (opt-in). The only cap that bounds automatic top-ups. |
+| `AGENTKV_MAX_SESSION_SPEND_USD` | Cumulative, instance-lifetime USD cap (opt-in). The only cap that bounds automatic top-ups, so `agentkv mcp` requires it with `AGENTKV_TOPOFF=key`. |
 | `AGENTKV_ONRAMP_PROVIDER` | Onramp provider id for `agentkv fund` (default `coinbase`). |
 | `AGENTKV_ONRAMP_APP_ID` | Public CDP project id for the Coinbase onramp. |
 | `AGENTKV_TOPOFF` | Account-key auto top-off. Only value: `key`, which deposits from the payer wallet (`AGENTKV_PAYER_KEY`, else `AGENTKV_PRIVATE_KEY`, else the stored wallet) when credits run low. |

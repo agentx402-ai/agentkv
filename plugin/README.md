@@ -77,8 +77,8 @@ paid automatically from credits.
 > `agentkv_fund` are disabled (they refuse with a structured error). Fund the account with
 > `agentkv account fund <usd>`. `AGENTKV_TOPOFF=key` makes the server top itself up from the payer
 > wallet, but the plugin does not pass that setting itself: it applies when you run `agentkv mcp`
-> yourself, or when your host passes your environment through. See the skill's **Account-key mode**
-> section.
+> yourself, or when your host passes your environment through. It requires a session spend cap. See
+> the skill's **Account-key mode** section.
 
 Funding the wallet from Coinbase Wallet MCP is described in the skill.
 

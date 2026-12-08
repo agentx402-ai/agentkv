@@ -124,7 +124,8 @@ can still plug in their own `topoffPayer` / `opInlinePayer`; see
 
 **Check `AGENTKV_PREPAY_TOPOFF` when upgrading.** It was a ceiling and the server's $1 quote was
 what got paid; it is now the exact amount of every top-up. `AGENTKV_MAX_SPEND_USD` does not apply
-to top-ups; `AGENTKV_MAX_SESSION_SPEND_USD` does.
+to top-ups; `AGENTKV_MAX_SESSION_SPEND_USD` does, and `agentkv mcp` will not start
+`AGENTKV_TOPOFF=key` without it.
 
 Funding the paying wallet from Coinbase Wallet MCP is described in
 [`cli/README.md`](./cli/README.md#funding-with-coinbase-wallet-mcp).

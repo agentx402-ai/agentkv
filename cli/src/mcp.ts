@@ -574,6 +574,17 @@ export async function startMcp(
       // CRITICAL: notice to stderr only — stdout is the MCP JSON-RPC channel.
       notify: (m) => process.stderr.write(`agentkv: ${m}\n`),
     });
+  // A server that tops itself up spends unattended, and top-ups skip the per-op cap: only a
+  // session cap bounds the total, so require one. (Checked after clientFromConfig, so a
+  // wrong auth mode or a missing payer is reported first.)
+  if (cfg.topoff === "key" && cfg.maxSessionSpendUsd === undefined) {
+    throw new AgentKVError(
+      "agentkv mcp with AGENTKV_TOPOFF=key needs AGENTKV_MAX_SESSION_SPEND_USD: it is the only " +
+        "cap that bounds automatic top-ups",
+      "invalid_config",
+      0,
+    );
+  }
   // Detect account-key mode the same way clientFromConfig selects it: an explicit
   // AGENTKV_ACCOUNT_KEY env wins outright; else a stored account.json file when no
   // AGENTKV_PRIVATE_KEY env is set. In account mode there is no wallet to fund/onramp

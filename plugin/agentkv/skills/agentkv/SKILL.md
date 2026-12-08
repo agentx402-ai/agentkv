@@ -143,7 +143,7 @@ writes carry only the bearer and debit prepaid credits. It stays zero-knowledge 
 
 With `AGENTKV_TOPOFF=key` also set, the server deposits from the payer wallet when credits run low.
 The plugin does not pass that setting (or `AGENTKV_PAYER_KEY`) itself; it applies only if the server's
-environment has it.
+environment has it, and then the session spend cap must be set too or the server will not start.
 Without it, on an insufficient-credits error ask the user to run `agentkv account fund <usd>`, then
 retry. `AGENTKV_TOPOFF=awal` and `AGENTKV_INLINE` are no longer supported.
 

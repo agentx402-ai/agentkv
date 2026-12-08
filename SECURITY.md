@@ -103,7 +103,9 @@ memory. No subprocess is involved. As implemented in `cli/src/keyTopoff.ts` and
   the configured network. The recipient address is the one the configured endpoint quotes; the CLI
   does not pin it. The SDK holds a single-flight guard so at most one top-off is in flight, and a
   hard 402 retries the failing op at most once. Top-offs count against
-  `AGENTKV_MAX_SESSION_SPEND_USD` only, never the per-operation `AGENTKV_MAX_SPEND_USD` cap.
+  `AGENTKV_MAX_SESSION_SPEND_USD` only, never the per-operation `AGENTKV_MAX_SPEND_USD` cap, so
+  `agentkv mcp` refuses to start key top-ups without a session cap. One-off CLI commands and SDK
+  users are not required to set one.
 - **Lost responses.** Retries within one deposit reuse the same payment. A later op after a lost
   response can deposit again; the money is credited to your own account.
 - **Hygiene.** The `ak_…` token is redacted from top-off errors, which name only the payer's

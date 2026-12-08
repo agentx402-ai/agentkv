@@ -178,6 +178,7 @@ describe("MCP server lifecycle", () => {
         AGENTKV_PRIVATE_KEY: "",
         AGENTKV_TOPOFF: "key",
         AGENTKV_PAYER_KEY: payerKey,
+        AGENTKV_MAX_SESSION_SPEND_USD: "5",
       },
     });
     const client = new Client({ name: "test-client", version: "0.0.1" });
@@ -245,6 +246,47 @@ describe("MCP server startup: env scrub (server-construction level)", () => {
       rmSync(home, { recursive: true, force: true });
     }
   });
+});
+
+// A long-lived server that tops itself up spends unattended, and the per-operation cap does
+// not apply to top-ups: without a session cap nothing bounds the total. Refuse to start.
+describe("MCP server startup: automatic top-up requires a session cap", () => {
+  // "" is what the plugin passes when the setting is left blank.
+  it.each([undefined, ""])(
+    "refuses to start when the session cap is %j",
+    (cap) => {
+      const home = mkdtempSync(join(tmpdir(), "agentkv-nocap-"));
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        AGENTKV_HOME: home,
+        AGENTKV_ENDPOINT: "https://example.invalid",
+        AGENTKV_ACCOUNT_KEY: `ak_${"a".repeat(64)}`,
+        AGENTKV_ENCRYPTION_KEY: `0x${"b".repeat(64)}`,
+        AGENTKV_PRIVATE_KEY: "",
+        AGENTKV_TOPOFF: "key",
+        AGENTKV_PAYER_KEY: `0x${"2".repeat(64)}`,
+        AGENTKV_MAX_SPEND_USD: "1",
+        AGENTKV_MAX_SESSION_SPEND_USD: cap,
+      };
+      try {
+        // Closed stdin: a server that wrongly starts exits 0 at once instead of hanging.
+        const r = spawnSync(process.execPath, [CLI_PATH, "mcp"], {
+          env,
+          input: "",
+          encoding: "utf8",
+          timeout: 10_000,
+        });
+        expect(r.status).not.toBe(0);
+        expect(r.stderr).toContain('"code":"invalid_config"');
+        expect(r.stderr).toMatch(/AGENTKV_TOPOFF=key needs AGENTKV_MAX_SESSION_SPEND_USD/);
+        expect(r.stderr).not.toContain("2".repeat(64));
+        expect(r.stdout).toBe("");
+      } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+    15_000,
+  );
 });
 
 // Visibility, not a default cap: the MCP server is one long-lived client with NO cumulative
