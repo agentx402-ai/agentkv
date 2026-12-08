@@ -146,7 +146,7 @@ export function buildMcpServer(
         ),
     },
     // NOT read-only: a get is a PAID op (credits, or real USDC settled on-chain per call
-    // under AGENTKV_INLINE=awal). Hosts use these annotations to decide when to prompt a
+    // by an inline payer). Hosts use these annotations to decide when to prompt a
     // human before spending, so an auto-approving host must not be told this is free.
     // NOT destructive: a read never modifies stored data. destructiveHint defaults to TRUE
     // (per the MCP spec) when omitted, so this must be set explicitly — matching the sibling
@@ -213,13 +213,13 @@ export function buildMcpServer(
     async (args) => {
       // Account-key mode has NO signing wallet, so client.deposit() always throws no_signer.
       // Gate it (like agentkv_fund) with a clear structured error instead of forwarding to a
-      // raw throw: account credits are added by depositing to <endpoint>/account/deposit from
-      // a signing wallet, not via this tool.
+      // raw throw: account credits are added by a separate paying wallet depositing to
+      // <endpoint>/account/deposit, not via this tool.
       if (accountMode) {
         return toolError(
-          "Account-key mode has no signing wallet to pay from. Account credits are added by " +
-            `depositing USDC to ${client.endpoint}/account/deposit from a wallet that can sign ` +
-            "(e.g. awal), not via this tool.",
+          "Account-key mode has no signing wallet to pay from, so this tool cannot deposit. Use " +
+            "AGENTKV_TOPOFF=key, or run 'agentkv account fund <usd>' " +
+            `(deposit route: ${client.endpoint}/account/deposit).`,
           "account_mode",
         );
       }
@@ -292,10 +292,10 @@ export function buildMcpServer(
       // check MUST come first (before onramp/config).
       if (accountMode) {
         return toolError(
-          "Account-key mode has no single wallet to onramp into. Account credits are funded by " +
-            `depositing USDC to ${client.endpoint}/account/deposit from a wallet that can sign (e.g. awal). ` +
-            "An onramp can fund such a signing wallet: fund a wallet first (e.g. send USDC to it, " +
-            "`awal address`, or set AGENTKV_PRIVATE_KEY and re-run the funding flow), then deposit to the account.",
+          "Account-key mode has no single wallet to onramp into. Send USDC on Base to the separate " +
+            "signing wallet that pays (agentkv_wallet_address reports its payerAddress), which deposits through " +
+            "AGENTKV_TOPOFF=key or 'agentkv account fund <usd>' " +
+            `(deposit route: ${client.endpoint}/account/deposit).`,
           "account_mode",
         );
       }

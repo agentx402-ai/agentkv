@@ -98,7 +98,7 @@ describe("MCP tool annotations", () => {
       }
     )._registeredTools.agentkv_get.annotations;
     // Paid op — see agentkv_get's tool description ("costs $0.003 USD per read"); a get can
-    // settle real USDC on-chain per call under AGENTKV_INLINE=awal account mode.
+    // settle real USDC on-chain per call through an inline payer in account mode.
     expect(ann?.readOnlyHint).toBe(false);
     // A read never modifies stored data. destructiveHint defaults to TRUE (per the MCP spec)
     // when omitted, so this must be set explicitly — matching the sibling agentkv_get_to_file.

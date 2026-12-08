@@ -52,9 +52,8 @@ await kv.set("session:plan", plan); // bearer-authenticated; debits prepaid cred
 
 In account-key mode `deposit()` uses the configured `topoffPayer` when one is set (the hook
 is asked to buy that many credits, then the new balance is reported). With no `topoffPayer`
-it throws — fund the account by depositing to `<endpoint>/account/deposit` from any signing
-wallet, e.g. with
-[awal](https://www.npmjs.com/package/awal).
+it throws — fund the account with `fundAccount(payer, amountUsd)`, where `payer` is a private
+key or a viem account.
 
 ### `topoffPayer` — account-key auto top-off
 
@@ -85,8 +84,7 @@ the same `Idempotency-Key` — exactly-once). Top-offs count against
 
 An alternative to `topoffPayer` for account-key mode: instead of buying a
 prepaid-credit top-off, `opInlinePayer` routes the **whole failing op** through
-an external x402 transport (e.g. [awal](https://www.npmjs.com/package/awal)'s
-`awal x402 pay`) that does its own discovery → pay → retry:
+an external x402 transport that you supply, which does its own discovery → pay → retry:
 
 ```ts
 const kv = new AgentKV({
@@ -129,7 +127,7 @@ pay-per-call bootstrap (bootstrap: true / AGENTKV_BOOTSTRAP=1)
 Two ways to get past it:
 
 1. **Deposit first, then use `topoffPayer` / `opInlinePayer` as normal** — one explicit deposit
-   (e.g. `fundAccount(payer, 1)` or an out-of-band `awal x402 pay …/account/deposit`)
+   (e.g. `fundAccount(payer, 1)`)
    provisions the account; every op after that is `insufficient_credits`, which the hooks
    already handle.
 2. **Opt in to pay-per-call bootstrap** — pass `bootstrap: true` and the very first `402` (even

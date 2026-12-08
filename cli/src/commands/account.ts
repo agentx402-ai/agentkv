@@ -6,8 +6,8 @@ import { accountPath, createStoredAccount, peekStoredAccount } from "../keystore
 import { EXIT, printError, printJson, type Writer } from "../output";
 import { payerAddress, resolvePayerKey } from "../payerKey";
 
-// `agentkv account` — opt-in account-key mode for MANAGED wallets that cannot sign
-// (e.g. awal). An account authenticates with an opaque `ak_…` bearer token + a LOCAL
+// `agentkv account` — opt-in account-key mode, where the paying wallet is separate from
+// the identity. An account authenticates with an opaque `ak_…` bearer token + a LOCAL
 // 32-byte AES key. BOTH are unrecoverable secrets (the worker stores only the bearer's
 // hash). Unlike the auto-provisioned wallet, an account is NOT auto-created — it must be
 // funded by a real >=$1 deposit — so creation is explicit (`account new`), then funded.
@@ -49,8 +49,8 @@ export async function runAccount(
       path: acct.path,
       note:
         "Back up these — they are UNRECOVERABLE (the server stores only a hash of the account key). " +
-        `Fund this account by depositing >=$1 to ${cfg.endpoint}/account/deposit from a wallet that can sign ` +
-        "(e.g. awal). To buy USDC with a card for such a signing wallet, run `agentkv fund`.",
+        "Fund this account with `agentkv account fund <usd>` (>= $1), paying from AGENTKV_PAYER_KEY or " +
+        `your local wallet (deposit route: ${cfg.endpoint}/account/deposit).`,
     });
     return EXIT.OK;
   }

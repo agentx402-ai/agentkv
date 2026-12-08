@@ -23,16 +23,16 @@ in one of two ways, auto-detected by the CLI:
 
 - **Wallet-as-key** (default): a signable wallet is the namespace + encryption key; deposits
   fund its own namespace. The auto-provisioned wallet uses this.
-- **Account-key**: for a *managed* wallet that can't sign (e.g. [awal](https://www.npmjs.com/package/awal)),
-  an opaque `ak_…` bearer token is the identity + namespace and a **local** key encrypts —
-  decoupled from the paying wallet.
+- **Account-key**: an opaque `ak_…` bearer token is the identity + namespace and a **local** key
+  encrypts, decoupled from the paying wallet.
 
 ```bash
 agentkv account new        # mint ak_… + a local encryption key (saved 0600) — BACK THEM UP, unrecoverable
 agentkv account show       # status + credit balance; pass --reveal to print the raw secrets
 
-# Fund it from ANY signing wallet (a real ≥$1 deposit creates the account on first deposit):
-awal x402 pay https://api.agentx402.ai/v1/account/deposit --headers '{"Authorization":"Bearer ak_..."}'
+# Fund it (a real ≥$1 whole-dollar deposit creates the account on the first deposit), paid by
+# AGENTKV_PAYER_KEY, or by your local wallet.json when that is unset:
+agentkv account fund 5
 
 # Then use the account over just the bearer (no wallet, no signing):
 export AGENTKV_ACCOUNT_KEY=ak_...  AGENTKV_ENCRYPTION_KEY=0x...
@@ -43,17 +43,39 @@ Account-key mode is selected when `AGENTKV_ACCOUNT_KEY` is set (it wins over eve
 including an explicit `AGENTKV_PRIVATE_KEY`), or when an `account.json` exists and no
 `AGENTKV_PRIVATE_KEY` is set — an explicit wallet key beats the stored file, not the env key.
 
-Prefer not to fund it by hand every time? Set `AGENTKV_TOPOFF=awal` and the CLI tops itself
-off automatically instead — see `AGENTKV_TOPOFF` in Configuration below.
-
-Prefer to skip prepaid credits entirely? Set `AGENTKV_INLINE=awal` to pay each op inline via x402
-as it happens — see `AGENTKV_INLINE` in Configuration below.
+Prefer not to fund it by hand every time? Set `AGENTKV_TOPOFF=key` and the CLI deposits from the
+payer wallet when credits run low; see `AGENTKV_TOPOFF` in Configuration below.
 
 A brand-new account (`agentkv account new`, never deposited into) 402s on its first paid op
 instead of silently auto-funding — a typo'd or rotated key must not get funded by accident. A
 key minted by `account new` and read back from its own `account.json` is auto-authorized to
 bootstrap itself on that first call; an `AGENTKV_ACCOUNT_KEY` from the environment needs an
 explicit `AGENTKV_BOOTSTRAP=1` — see `AGENTKV_BOOTSTRAP` in Configuration below.
+
+## Funding with Coinbase Wallet MCP
+
+If your agent has Coinbase Wallet MCP (`https://wallet-mcp.coinbase.com`) connected, it can
+send USDC to the wallet AgentKV pays from.
+
+1. **Get the address.** Wallet mode: the `agentkv_wallet_address` tool, or `agentkv wallet show`
+   (the wallet is created on first use). Account-key mode: `payerAddress` from
+   `agentkv_wallet_address` or `agentkv account show`. That is the paying wallet, not the account.
+2. **Agree an amount with the user.**
+3. **Send it** with Wallet MCP `send`: `asset: "USDC"`, `chain: "base"`, `recipient: <address>`,
+   `amount`. A budgeted (headless) session also needs an `idempotencyKey` (a new UUID per send;
+   reuse it only to retry that same send). In approval mode the user gets a link to approve.
+4. **Confirm** with `get_request_status` before relying on the money. Never repeat an uncertain
+   send under a new key.
+5. **Use it.** Wallet mode pays per call from that balance, or call `agentkv_deposit` (minimum $1)
+   for cheaper prepaid credits. Account-key mode needs a deposit: `AGENTKV_TOPOFF=key`, or
+   `agentkv account fund <usd>` (whole dollars, minimum $1).
+
+Keep the balance small and back up the key file. Set `AGENTKV_MAX_SPEND_USD` (per operation) and
+`AGENTKV_MAX_SESSION_SPEND_USD` (cumulative; the only cap that bounds automatic top-ups).
+
+Tested so far: one USDC send from a budgeted session, which needed no ETH. Approval mode is
+untested. Paying AgentKV's API directly through Wallet MCP is not supported, because values are
+encrypted in this client.
 
 ## Buy USDC with a card
 
@@ -88,29 +110,25 @@ to persist your settings again.
 |----------|-------------|
 | `AGENTKV_PRIVATE_KEY` | Wallet key (hex). Unset → a local wallet is auto-provisioned on first use. |
 | `AGENTKV_ACCOUNT_KEY` | `ak_…` bearer token — selects account-key mode. |
-| `AGENTKV_PAYER_KEY` | Wallet key (hex) that pays for `agentkv account fund <usd>`, independent of the configured account. Falls back to `AGENTKV_PRIVATE_KEY`, then the stored wallet. |
+| `AGENTKV_PAYER_KEY` | Wallet key (hex) that pays for `agentkv account fund <usd>` and `AGENTKV_TOPOFF=key`, independent of the configured account. Falls back to `AGENTKV_PRIVATE_KEY`, then the stored wallet. |
 | `AGENTKV_ENCRYPTION_KEY` | Local AES key (hex). **Required** with `AGENTKV_ACCOUNT_KEY`; optional override in wallet mode (defaults to HKDF from the wallet key). |
 | `AGENTKV_ENDPOINT` | Worker URL; defaults to `https://api.agentx402.ai`. |
 | `AGENTKV_NETWORK` | `eip155:8453` (Base mainnet, default) or `eip155:84532` (Base Sepolia). |
 | `AGENTKV_MAX_SPEND_USD` | Per-operation USD spend cap. |
-| `AGENTKV_MAX_SESSION_SPEND_USD` | Cumulative, instance-lifetime USD cap (opt-in). |
+| `AGENTKV_MAX_SESSION_SPEND_USD` | Cumulative, instance-lifetime USD cap (opt-in). The only cap that bounds automatic top-ups. |
 | `AGENTKV_ONRAMP_PROVIDER` | Onramp provider id for `agentkv fund` (default `coinbase`). |
 | `AGENTKV_ONRAMP_APP_ID` | Public CDP project id for the Coinbase onramp. |
-| `AGENTKV_TOPOFF` | Account-key auto top-off payer. Only value: `awal` — pays `/account/deposit` via `npx awal x402 pay` when credits run low. Requires an authenticated, funded awal. |
+| `AGENTKV_TOPOFF` | Account-key auto top-off. Only value: `key`, which deposits from the payer wallet (`AGENTKV_PAYER_KEY`, else `AGENTKV_PRIVATE_KEY`, else the stored wallet) when credits run low. |
 | `AGENTKV_PREPAY_WATERMARK` | Top off when tracked credits fall below this (USD). Default `0.5`. Requires `AGENTKV_TOPOFF`. |
-| `AGENTKV_PREPAY_TOPOFF` | Top-off amount (USD, >= 1). Default `1`. Requires `AGENTKV_TOPOFF`. |
-| `AGENTKV_INLINE` | Account-key inline pay-per-op payer. Only value: `awal` — pays each `/kv` op via `npx awal x402 pay` at request time, no prepaid credits required. Requires an authenticated, funded awal. If both `AGENTKV_TOPOFF` and `AGENTKV_INLINE` are set, top-off takes precedence per op. |
-| `AGENTKV_BOOTSTRAP` | Account-key only. `1`/`true` opts in to letting `AGENTKV_TOPOFF`/`AGENTKV_INLINE` pay the *first-ever* op on a brand-new, unfunded account (an `account_not_provisioned` 402), not just ordinary out-of-credit 402s. Auto-`true` when the key came from this CLI's own minted `account.json` (never from an env-supplied `AGENTKV_ACCOUNT_KEY`). Rejected in wallet mode. |
+| `AGENTKV_PREPAY_TOPOFF` | Deposit amount for each top-off (whole USD, >= 1). Default `1`. Requires `AGENTKV_TOPOFF`. |
+| `AGENTKV_BOOTSTRAP` | Account-key only. `1`/`true` opts in to letting `AGENTKV_TOPOFF` pay the *first-ever* op on a brand-new, unfunded account (an `account_not_provisioned` 402), not just ordinary out-of-credit 402s. Auto-`true` when the key came from this CLI's own minted `account.json` (never from an env-supplied `AGENTKV_ACCOUNT_KEY`). Rejected in wallet mode. |
 
 For the long-lived `agentkv mcp` server, set **both** `AGENTKV_MAX_SPEND_USD` and
 `AGENTKV_MAX_SESSION_SPEND_USD` — see MCP server below.
 
-On the awal path `AGENTKV_PREPAY_TOPOFF` is passed only as a `--max-amount` ceiling — the
-worker's `/account/deposit` 402 quotes the actual amount minted (≥ $1 server minimum), capped at
-that ceiling, so raising it above the server minimum may not increase what actually gets deposited.
-
-If awal is unauthenticated or unfunded the op fails with `account_topoff_failed` — run
-`npx awal status`; fund by sending USDC to `awal address`.
+A top-off signs a deposit of exactly `AGENTKV_PREPAY_TOPOFF`. If the payer cannot cover it, the
+op fails with `account_topoff_failed`, and the message names the payer address to fund.
+`AGENTKV_INLINE` and `AGENTKV_TOPOFF=awal` were removed in 0.5.0 and are rejected.
 
 ## MCP server
 

@@ -19,7 +19,7 @@
     "account_key": {
       "type": "string",
       "title": "Account key (optional)",
-      "description": "An ak_ bearer token for managed-wallet (credit) mode — for a paying wallet that cannot sign (e.g. awal). Mint one with `agentkv account new`, then fund it with a deposit of at least $1. Requires the encryption key below. Mutually exclusive with a wallet key.",
+      "description": "An ak_ bearer token for account-key (credit) mode, where the paying wallet is separate from the identity. Mint one with `agentkv account new`, then fund it with `agentkv account fund` (at least $1). Requires the encryption key below. Mutually exclusive with a wallet key.",
       "sensitive": true,
       "required": false
     },

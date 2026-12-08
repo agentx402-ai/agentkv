@@ -76,10 +76,9 @@ export function runFund(
         url: null,
         address: null,
         note:
-          "Account-key mode has no single wallet to onramp into. Account credits are funded by " +
-          `depositing USDC to ${cfg.endpoint}/account/deposit from a wallet that can sign (e.g. awal). ` +
-          "An onramp can fund such a signing wallet: fund a wallet first (e.g. send USDC to it, " +
-          "or set AGENTKV_PRIVATE_KEY and re-run `agentkv fund`), then deposit to the account.",
+          "Account-key mode has no single wallet to onramp into. Send USDC on Base to the separate " +
+          "signing wallet that pays ('agentkv account show' prints its payerAddress), then run 'agentkv account fund <usd>' " +
+          `(deposit route: ${cfg.endpoint}/account/deposit).`,
       });
       return EXIT.OK;
     }
