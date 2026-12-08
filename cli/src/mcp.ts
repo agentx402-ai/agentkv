@@ -7,6 +7,7 @@ import { clientFromConfig, readConfigFile, resolveConfig } from "./config.js";
 import { peekStoredAccount } from "./keystore.js";
 import { getOnrampProvider } from "./onramp.js";
 import type { Writer } from "./output.js";
+import { payerAddress } from "./payerKey.js";
 import {
   forbiddenEnvKey,
   readEnvSecret,
@@ -80,6 +81,9 @@ export function buildMcpServer(
   // (there is no real address to send a card purchase to) and agentkv_wallet_address reports
   // account-key mode instead of the raw undefined.
   accountMode = false,
+  // Account mode only: the public address of the wallet that pays for top-ups, if one
+  // resolves. Derived by the caller BEFORE the key variables are scrubbed.
+  payer?: `0x${string}`,
 ): McpServer {
   const server = new McpServer({ name: "agentkv", version: VERSION });
 
@@ -142,7 +146,7 @@ export function buildMcpServer(
         ),
     },
     // NOT read-only: a get is a PAID op (credits, or real USDC settled on-chain per call
-    // under AGENTKV_INLINE=awal). Hosts use these annotations to decide when to prompt a
+    // by an inline payer). Hosts use these annotations to decide when to prompt a
     // human before spending, so an auto-approving host must not be told this is free.
     // NOT destructive: a read never modifies stored data. destructiveHint defaults to TRUE
     // (per the MCP spec) when omitted, so this must be set explicitly — matching the sibling
@@ -209,13 +213,13 @@ export function buildMcpServer(
     async (args) => {
       // Account-key mode has NO signing wallet, so client.deposit() always throws no_signer.
       // Gate it (like agentkv_fund) with a clear structured error instead of forwarding to a
-      // raw throw: account credits are added by depositing to <endpoint>/account/deposit from
-      // a signing wallet, not via this tool.
+      // raw throw: account credits are added by a separate paying wallet depositing to
+      // <endpoint>/account/deposit, not via this tool.
       if (accountMode) {
         return toolError(
-          "Account-key mode has no signing wallet to pay from. Account credits are added by " +
-            `depositing USDC to ${client.endpoint}/account/deposit from a wallet that can sign ` +
-            "(e.g. awal), not via this tool.",
+          "Account-key mode has no signing wallet to pay from, so this tool cannot deposit. Use " +
+            "AGENTKV_TOPOFF=key, or run 'agentkv account fund <usd>' " +
+            `(deposit route: ${client.endpoint}/account/deposit).`,
           "account_mode",
         );
       }
@@ -256,7 +260,13 @@ export function buildMcpServer(
               ? {
                   mode: "account-key",
                   address: null,
-                  note: "account-key mode has no wallet address; the account is identified by its bearer key",
+                  ...(payer ? { payerAddress: payer } : {}),
+                  note:
+                    "account-key mode has no wallet address; the account is identified by its bearer key" +
+                    (payer
+                      ? ". To top up, send USDC on Base to payerAddress (the paying wallet, not the account); " +
+                        "it reaches the account through AGENTKV_TOPOFF=key or 'agentkv account fund <usd>'"
+                      : ""),
                 }
               : { address: client.address },
           ),
@@ -282,10 +292,10 @@ export function buildMcpServer(
       // check MUST come first (before onramp/config).
       if (accountMode) {
         return toolError(
-          "Account-key mode has no single wallet to onramp into. Account credits are funded by " +
-            `depositing USDC to ${client.endpoint}/account/deposit from a wallet that can sign (e.g. awal). ` +
-            "An onramp can fund such a signing wallet: fund a wallet first (e.g. send USDC to it, " +
-            "`awal address`, or set AGENTKV_PRIVATE_KEY and re-run the funding flow), then deposit to the account.",
+          "Account-key mode has no single wallet to onramp into. Send USDC on Base to the separate " +
+            "signing wallet that pays (agentkv_wallet_address reports its payerAddress), which deposits through " +
+            "AGENTKV_TOPOFF=key or 'agentkv account fund <usd>' " +
+            `(deposit route: ${client.endpoint}/account/deposit).`,
           "account_mode",
         );
       }
@@ -564,6 +574,17 @@ export async function startMcp(
       // CRITICAL: notice to stderr only — stdout is the MCP JSON-RPC channel.
       notify: (m) => process.stderr.write(`agentkv: ${m}\n`),
     });
+  // A server that tops itself up spends unattended, and top-ups skip the per-op cap: only a
+  // session cap bounds the total, so require one. (Checked after clientFromConfig, so a
+  // wrong auth mode or a missing payer is reported first.)
+  if (cfg.topoff === "key" && cfg.maxSessionSpendUsd === undefined) {
+    throw new AgentKVError(
+      "agentkv mcp with AGENTKV_TOPOFF=key needs AGENTKV_MAX_SESSION_SPEND_USD: it is the only " +
+        "cap that bounds automatic top-ups",
+      "invalid_config",
+      0,
+    );
+  }
   // Detect account-key mode the same way clientFromConfig selects it: an explicit
   // AGENTKV_ACCOUNT_KEY env wins outright; else a stored account.json file when no
   // AGENTKV_PRIVATE_KEY env is set. In account mode there is no wallet to fund/onramp
@@ -571,6 +592,8 @@ export async function startMcp(
   // report account-key mode from agentkv_wallet_address. Read BEFORE scrubbing env.
   const accountMode =
     cfg.accountKey != null || (cfg.privateKey == null && peekStoredAccount(env) != null);
+  // Same ordering rule: the payer key is about to be scrubbed.
+  const payer = accountMode ? payerAddress(env) : undefined;
   // Drop the wallet/encryption key from the server's own env once the client has
   // captured them, so set_from_env / a /proc read can't surface them to the model.
   // (Defense-in-depth — readEnvSecret/readFileSecret refuse these directly too.)
@@ -583,6 +606,7 @@ export async function startMcp(
       config: cfg.onrampConfig ?? {},
     },
     accountMode,
+    payer,
   );
   const transport = new StdioServerTransport();
   await server.connect(transport);

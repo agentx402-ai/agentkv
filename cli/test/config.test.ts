@@ -1,9 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentKVError } from "@agentkv/client";
-import { describe, expect, it } from "vitest";
+import { AgentKVError, type TopoffPayerRequest } from "@agentkv/client";
+import { privateKeyToAccount } from "viem/accounts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clientFromConfig, readConfigFile, resolveConfig } from "../src/config";
+import { getOrCreateStoredWallet } from "../src/keystore";
 
 describe("resolveConfig", () => {
   it("defaults endpoint to the hosted service when none is provided", () => {
@@ -138,130 +140,166 @@ describe("resolveConfig", () => {
   });
 });
 
-describe("AGENTKV_TOPOFF (account-key auto top-off)", () => {
+describe("AGENTKV_TOPOFF=key (account-key auto top-off)", () => {
   const AK = `ak_${"a".repeat(64)}`;
   const ENC = `0x${"11".repeat(32)}`;
-  const accountEnv = {
+  const PAYER_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
+  type Hook = (req: TopoffPayerRequest) => Promise<void>;
+  type Internals = { prepay?: object; topoffPayer?: Hook; opInlinePayer?: unknown };
+
+  // A throwaway AGENTKV_HOME per test, so no real wallet is ever read.
+  let home: string;
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "agentkv-topoff-"));
+  });
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true });
+    vi.unstubAllGlobals();
+  });
+
+  const accountEnv = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({
+    AGENTKV_HOME: home,
     AGENTKV_ACCOUNT_KEY: AK,
     AGENTKV_ENCRYPTION_KEY: ENC,
     AGENTKV_ENDPOINT: "https://api.agentx402.ai",
-  };
+    ...extra,
+  });
+  const keyEnv = (extra: Record<string, string> = {}) =>
+    accountEnv({ AGENTKV_TOPOFF: "key", AGENTKV_PAYER_KEY: PAYER_PK, ...extra });
+  const build = (env: NodeJS.ProcessEnv) =>
+    clientFromConfig(resolveConfig({}, env), { env }) as unknown as Internals;
 
   it("resolves topoff + prepay amounts from env", () => {
     const cfg = resolveConfig(
       {},
-      {
-        ...accountEnv,
-        AGENTKV_TOPOFF: "awal",
-        AGENTKV_PREPAY_WATERMARK: "0.25",
-        AGENTKV_PREPAY_TOPOFF: "2",
-      },
+      keyEnv({ AGENTKV_PREPAY_WATERMARK: "0.25", AGENTKV_PREPAY_TOPOFF: "2" }),
     );
-    expect(cfg.topoff).toBe("awal");
+    expect(cfg.topoff).toBe("key");
     expect(cfg.prepayWatermarkUsd).toBe(0.25);
     expect(cfg.prepayTopoffUsd).toBe(2);
   });
 
-  it("AGENTKV_TOPOFF=awal in account mode builds a client with prepay defaults + payer", () => {
-    const cfg = resolveConfig({}, { ...accountEnv, AGENTKV_TOPOFF: "awal" });
-    const kv = clientFromConfig(cfg, { env: accountEnv as NodeJS.ProcessEnv });
-    const internals = kv as unknown as { prepay?: object; topoffPayer?: unknown };
-    expect(internals.prepay).toEqual({ watermark: 0.5, topoff: 1 });
-    expect(typeof internals.topoffPayer).toBe("function");
-  });
-
-  it("rejects an unrecognized AGENTKV_TOPOFF value", () => {
-    const cfg = resolveConfig({}, { ...accountEnv, AGENTKV_TOPOFF: "venmo" });
-    expect(() => clientFromConfig(cfg, { env: accountEnv as NodeJS.ProcessEnv })).toThrow(
-      /AGENTKV_TOPOFF/,
-    );
-  });
-
-  it("rejects AGENTKV_TOPOFF in wallet mode (account-key only)", () => {
-    const walletEnv = {
-      AGENTKV_PRIVATE_KEY: "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
-      AGENTKV_ENDPOINT: "https://api.agentx402.ai",
-      AGENTKV_TOPOFF: "awal",
-    };
-    const cfg = resolveConfig({}, walletEnv);
-    expect(() => clientFromConfig(cfg, { env: walletEnv as NodeJS.ProcessEnv })).toThrow(
-      /account-key/,
-    );
-  });
-
-  it("rejects AGENTKV_PREPAY_* without AGENTKV_TOPOFF (inert config, fail closed)", () => {
-    const cfg = resolveConfig({}, { ...accountEnv, AGENTKV_PREPAY_TOPOFF: "2" });
-    expect(() => clientFromConfig(cfg, { env: accountEnv as NodeJS.ProcessEnv })).toThrow(
-      /AGENTKV_TOPOFF/,
-    );
+  it("builds a client with prepay defaults and a payer, and no inline payer", () => {
+    const kv = build(keyEnv());
+    expect(kv.prepay).toEqual({ watermark: 0.5, topoff: 1 });
+    expect(typeof kv.topoffPayer).toBe("function");
+    expect(kv.opInlinePayer).toBeUndefined();
   });
 
   it("without AGENTKV_TOPOFF, account mode is unchanged (no prepay, no payer)", () => {
-    const cfg = resolveConfig({}, accountEnv);
-    const kv = clientFromConfig(cfg, { env: accountEnv as NodeJS.ProcessEnv });
-    const internals = kv as unknown as { prepay?: object; topoffPayer?: unknown };
-    expect(internals.prepay).toBeUndefined();
-    expect(internals.topoffPayer).toBeUndefined();
-  });
-});
-
-describe("AGENTKV_INLINE (account-key inline pay-per-op)", () => {
-  const AK = `ak_${"a".repeat(64)}`;
-  const ENC = `0x${"11".repeat(32)}`;
-  const accountEnv = {
-    AGENTKV_ACCOUNT_KEY: AK,
-    AGENTKV_ENCRYPTION_KEY: ENC,
-    AGENTKV_ENDPOINT: "https://api.agentx402.ai",
-  };
-
-  it("resolves inline from env", () => {
-    const cfg = resolveConfig({}, { ...accountEnv, AGENTKV_INLINE: "awal" });
-    expect(cfg.inline).toBe("awal");
+    const kv = build(accountEnv());
+    expect(kv.prepay).toBeUndefined();
+    expect(kv.topoffPayer).toBeUndefined();
+    expect(kv.opInlinePayer).toBeUndefined();
   });
 
-  it("AGENTKV_INLINE=awal in account mode builds a client with opInlinePayer set (no prepay)", () => {
-    const cfg = resolveConfig({}, { ...accountEnv, AGENTKV_INLINE: "awal" });
-    const kv = clientFromConfig(cfg, { env: accountEnv as NodeJS.ProcessEnv });
-    const internals = kv as unknown as { prepay?: object; opInlinePayer?: unknown };
-    expect(typeof internals.opInlinePayer).toBe("function");
-    expect(internals.prepay).toBeUndefined(); // opInlinePayer is pay-per-op; no prepay required
+  it("AGENTKV_TOPOFF=awal is rejected, naming the replacement", () => {
+    const run = () => build(accountEnv({ AGENTKV_TOPOFF: "awal" }));
+    expect(run).toThrow(/retir/);
+    expect(run).toThrow(/AGENTKV_TOPOFF=key/);
+    expect(run).toThrow(expect.objectContaining({ code: "invalid_config" }));
   });
 
-  it("rejects an unrecognized AGENTKV_INLINE value", () => {
-    const cfg = resolveConfig({}, { ...accountEnv, AGENTKV_INLINE: "venmo" });
-    expect(() => clientFromConfig(cfg, { env: accountEnv as NodeJS.ProcessEnv })).toThrow(
-      /AGENTKV_INLINE/,
+  // The trap for an upgrader: with awal this setting was a ceiling (the server quoted $1),
+  // with a key it is the amount actually deposited, every time.
+  it("warns an awal upgrader that AGENTKV_PREPAY_TOPOFF is now the exact amount", () => {
+    const run = () => build(accountEnv({ AGENTKV_TOPOFF: "awal", AGENTKV_PREPAY_TOPOFF: "20" }));
+    expect(run).toThrow(/AGENTKV_PREPAY_TOPOFF.*exact/);
+    expect(run).toThrow(/\$20/);
+  });
+
+  it("says nothing about the amount when AGENTKV_PREPAY_TOPOFF is unset", () => {
+    expect(() => build(accountEnv({ AGENTKV_TOPOFF: "awal" }))).not.toThrow(/PREPAY_TOPOFF/);
+  });
+
+  it.each(["awal", "venmo"])("any AGENTKV_INLINE value (%s) is rejected as removed", (value) => {
+    const run = () => build(accountEnv({ AGENTKV_INLINE: value }));
+    expect(run).toThrow(/removed/);
+    expect(run).toThrow(/wallet mode/);
+    expect(run).toThrow(/AGENTKV_TOPOFF=key/);
+  });
+
+  it("the retired settings get the same message in wallet mode", () => {
+    const wallet = { AGENTKV_HOME: home, AGENTKV_PRIVATE_KEY: PAYER_PK };
+    expect(() => build({ ...wallet, AGENTKV_INLINE: "awal" })).toThrow(/removed/);
+    expect(() => build({ ...wallet, AGENTKV_TOPOFF: "awal" })).toThrow(/retir/);
+  });
+
+  it("rejects an unrecognized AGENTKV_TOPOFF value", () => {
+    expect(() => build(accountEnv({ AGENTKV_TOPOFF: "venmo" }))).toThrow(/AGENTKV_TOPOFF/);
+  });
+
+  it("fails at start-up with no payer anywhere, creating no wallet", () => {
+    expect(() => build(accountEnv({ AGENTKV_TOPOFF: "key" }))).toThrow(/AGENTKV_PAYER_KEY/);
+    expect(existsSync(join(home, "wallet.json"))).toBe(false);
+  });
+
+  it("uses an existing wallet.json when no payer key is set", () => {
+    getOrCreateStoredWallet({ AGENTKV_HOME: home });
+    expect(typeof build(accountEnv({ AGENTKV_TOPOFF: "key" })).topoffPayer).toBe("function");
+  });
+
+  it("a malformed AGENTKV_PAYER_KEY errors instead of spending from wallet.json", () => {
+    getOrCreateStoredWallet({ AGENTKV_HOME: home });
+    expect(() => build(keyEnv({ AGENTKV_PAYER_KEY: "0x123" }))).toThrow(/0x-prefixed/);
+  });
+
+  it.each(["1.5", "0.5"])("rejects AGENTKV_PREPAY_TOPOFF=%s (whole dollars only)", (value) => {
+    expect(() => build(keyEnv({ AGENTKV_PREPAY_TOPOFF: value }))).toThrow(/whole/);
+  });
+
+  // The MCP server deletes key variables right after building the client, and runs
+  // for hours: the payer must already hold its signer by then.
+  it("still pays after the key variables are deleted from the environment", async () => {
+    const env = keyEnv();
+    const hook = build(env).topoffPayer as Hook;
+    delete env.AGENTKV_PAYER_KEY;
+    delete env.AGENTKV_ACCOUNT_KEY;
+    delete env.AGENTKV_ENCRYPTION_KEY;
+
+    let signature: string | null = null;
+    vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
+      signature = new Headers(init?.headers).get("PAYMENT-SIGNATURE");
+      if (signature) return new Response(JSON.stringify({ credits_added: 1, balance: 1 }));
+      const challenge = {
+        x402Version: 2,
+        accepts: [
+          {
+            scheme: "exact",
+            network: "eip155:8453",
+            amount: "1000000",
+            asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            payTo: "0x0000000000000000000000000000000000000001",
+            resource: "/account/deposit",
+            maxTimeoutSeconds: 300,
+          },
+        ],
+      };
+      return new Response(JSON.stringify({ code: "payment_required" }), {
+        status: 402,
+        headers: { "PAYMENT-REQUIRED": btoa(JSON.stringify(challenge)) },
+      });
+    });
+    await hook({
+      depositUrl: "https://api.agentx402.ai/v1/account/deposit",
+      accountKey: AK,
+      amountUsd: 1,
+      maxAmountAtomic: 1_000_000,
+    });
+    expect(signature).not.toBeNull();
+    const paid = JSON.parse(atob(signature as unknown as string));
+    expect(paid.payload.authorization.from.toLowerCase()).toBe(
+      privateKeyToAccount(PAYER_PK).address.toLowerCase(),
     );
   });
 
-  it("rejects AGENTKV_INLINE in wallet mode (account-key only)", () => {
-    const walletEnv = {
-      AGENTKV_PRIVATE_KEY: "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
-      AGENTKV_ENDPOINT: "https://api.agentx402.ai",
-      AGENTKV_INLINE: "awal",
-    };
-    const cfg = resolveConfig({}, walletEnv);
-    expect(() => clientFromConfig(cfg, { env: walletEnv as NodeJS.ProcessEnv })).toThrow(
-      /account-key/,
-    );
+  it("rejects AGENTKV_TOPOFF=key in wallet mode (account-key only)", () => {
+    const env = { AGENTKV_HOME: home, AGENTKV_PRIVATE_KEY: PAYER_PK, AGENTKV_TOPOFF: "key" };
+    expect(() => build(env)).toThrow(/account-key/);
   });
 
-  it("without AGENTKV_INLINE, account mode is unchanged (no opInlinePayer)", () => {
-    const cfg = resolveConfig({}, accountEnv);
-    const kv = clientFromConfig(cfg, { env: accountEnv as NodeJS.ProcessEnv });
-    const internals = kv as unknown as { opInlinePayer?: unknown };
-    expect(internals.opInlinePayer).toBeUndefined();
-  });
-
-  it("both AGENTKV_TOPOFF=awal and AGENTKV_INLINE=awal wire BOTH hooks (SDK's topoffPayer precedence applies at call time)", () => {
-    const cfg = resolveConfig(
-      {},
-      { ...accountEnv, AGENTKV_TOPOFF: "awal", AGENTKV_INLINE: "awal" },
-    );
-    const kv = clientFromConfig(cfg, { env: accountEnv as NodeJS.ProcessEnv });
-    const internals = kv as unknown as { topoffPayer?: unknown; opInlinePayer?: unknown };
-    expect(typeof internals.topoffPayer).toBe("function");
-    expect(typeof internals.opInlinePayer).toBe("function");
+  it("rejects AGENTKV_PREPAY_* without AGENTKV_TOPOFF (inert config, fail closed)", () => {
+    expect(() => build(accountEnv({ AGENTKV_PREPAY_TOPOFF: "2" }))).toThrow(/AGENTKV_TOPOFF=key/);
   });
 });
 

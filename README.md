@@ -11,7 +11,7 @@ same credits, same zero-knowledge encryption:
 - **Wallet-as-key** (the default): a signable wallet *is* the account. Its address is the
   namespace and its key derives the encryption key. AgentKV auto-provisions one on first use,
   so an agent "just works" with no setup. Deposits fund the wallet's own namespace.
-- **Account-key** (for *managed* wallets that can't sign — e.g. [awal](https://www.npmjs.com/package/awal)):
+- **Account-key** (for when the paying wallet is separate from the identity):
   the client mints an opaque `ak_…` **bearer token** as the identity + namespace and a
   **local encryption key** to encrypt with. Both are decoupled from the paying wallet, so any
   signing wallet can fund the account and reads/writes carry only the bearer. `agentkv account new`
@@ -69,19 +69,17 @@ agentkv set mykey '{"hello":"world"}'
 agentkv get mykey
 ```
 
-### Account-key mode (works with awal / any signing wallet)
+### Account-key mode (the paying wallet is separate)
 
-For a *managed* wallet that can't sign (e.g. awal), mint an account and fund it from any
-signing wallet:
+Mint an account and fund it from a signing wallet:
 
 ```bash
 agentkv account new                         # mints ak_… + a local encryption key (0600) — BACK THEM UP, they are unrecoverable
 agentkv account show                        # status + balance; --reveal prints the raw secrets
 
-# No-hook fallback: fund the account manually with a real ≥$1 deposit from ANY signing
-# wallet to <endpoint>/v1/account/deposit, authorized by the account's bearer token (creates
-# the account on the first deposit):
-awal x402 pay https://api.agentx402.ai/v1/account/deposit --headers '{"Authorization":"Bearer ak_..."}'
+# Fund it with a real ≥$1 whole-dollar deposit (creates the account on the first deposit),
+# paid by AGENTKV_PAYER_KEY, or by your local wallet.json when that is unset:
+agentkv account fund 5
 
 # Then read/write over just the bearer (encrypted client-side, zero-knowledge to the server):
 export AGENTKV_ACCOUNT_KEY=ak_...  AGENTKV_ENCRYPTION_KEY=0x...
@@ -97,43 +95,40 @@ it uses the wallet.
 
 #### Auto top-off (stay funded without manual deposits)
 
-Set `AGENTKV_TOPOFF=awal` and the client keeps an **already-created** account funded
-by itself: when tracked credits fall below a watermark (default $0.50) — or an op hits an
-insufficient-credits 402 — it pays a top-off (default $1, the server minimum)
-to `/account/deposit` via `npx awal x402 pay`, then continues the op.
+Set `AGENTKV_TOPOFF=key` and the client keeps the account funded from a private key: when tracked
+credits fall below a watermark (default $0.50), or an op hits an insufficient-credits 402, it
+signs a deposit of `AGENTKV_PREPAY_TOPOFF` whole dollars (default $1, the server minimum) and
+continues the op.
 
 ```bash
 export AGENTKV_ACCOUNT_KEY=ak_...  AGENTKV_ENCRYPTION_KEY=0x...
-export AGENTKV_TOPOFF=awal        # optional: AGENTKV_PREPAY_WATERMARK / AGENTKV_PREPAY_TOPOFF
+export AGENTKV_TOPOFF=key          # optional: AGENTKV_PREPAY_WATERMARK / AGENTKV_PREPAY_TOPOFF
+# AGENTKV_PAYER_KEY is the paying wallet: set it from a secret manager or shell profile,
+# not by typing it. Omit it to use your local wallet.json.
+export AGENTKV_MAX_SESSION_SPEND_USD=5
 agentkv set mykey '{"hello":"world"}'   # tops itself off when credits run low
 ```
 
-`AGENTKV_PREPAY_TOPOFF` sets the top-off **ceiling** (passed to awal as `--max-amount`), not a
-fixed deposit amount — the worker's `/account/deposit` 402 quotes the actual amount minted (≥ $1
-server minimum), capped at that ceiling, so raising it above the server minimum may not increase
-what actually gets deposited.
+The payer is `AGENTKV_PAYER_KEY`, then `AGENTKV_PRIVATE_KEY`, then an existing `wallet.json`;
+with none, start-up fails. If your account lives in `account.json`, use `AGENTKV_PAYER_KEY`:
+setting `AGENTKV_PRIVATE_KEY` switches the client to wallet mode.
 
-**Create the account first.** A brand-new `ak_…` has no server-side account until its
-**first deposit** — until then a read/write returns `account_not_found` (401), not a
-credits 402, so auto top-off has nothing to top up and does **not** fire. Auto top-off
-deliberately does not auto-create an account from a 401: that error is returned identically
-for a fresh key, a typo'd key, or a rotated key, so minting a deposit on it would silently
-fund the wrong namespace. Run one initial deposit — the no-hook fallback command above (it
-*creates* the account on first deposit) — then set `AGENTKV_TOPOFF=awal`; from then on the
-account stays funded with no further manual deposits.
+**A brand-new account** is only funded automatically when that is authorized: a key read from the
+CLI's own `account.json` is, an environment-supplied key needs `AGENTKV_BOOTSTRAP=1`. Otherwise
+deposit once with `agentkv account fund`. This stops a typo'd key from being funded.
 
-Requires an authenticated, funded awal (`npx awal status`; fund by sending USDC to
-`awal address`). SDK
-users can plug any signing wallet instead via the `topoffPayer` option — see
+**Upgrading from 0.4:** `AGENTKV_TOPOFF=awal` and `AGENTKV_INLINE` are now errors, because
+Coinbase is retiring AWAL. Use `AGENTKV_TOPOFF=key`, or wallet mode to pay per call. SDK users
+can still plug in their own `topoffPayer` / `opInlinePayer`; see
 [`client/README.md`](./client/README.md).
 
-#### Inline pay-per-op (no prepay)
+**Check `AGENTKV_PREPAY_TOPOFF` when upgrading.** It was a ceiling and the server's $1 quote was
+what got paid; it is now the exact amount of every top-up. `AGENTKV_MAX_SPEND_USD` does not apply
+to top-ups; `AGENTKV_MAX_SESSION_SPEND_USD` does, and `agentkv mcp` will not start
+`AGENTKV_TOPOFF=key` without it.
 
-Set `AGENTKV_INLINE=awal` and the client pays for each op directly instead of maintaining a
-credit balance: on a 402 it routes the whole op through `awal x402 pay` (a per-op x402
-settlement, no `/account/deposit` involved) and retries once. Mutually exclusive per op with
-`AGENTKV_TOPOFF` — if both are set, top-off always wins. SDK users can plug any 402-aware
-transport instead via the `opInlinePayer` option — see [`client/README.md`](./client/README.md).
+Funding the paying wallet from Coinbase Wallet MCP is described in
+[`cli/README.md`](./cli/README.md#funding-with-coinbase-wallet-mcp).
 
 ### Buy USDC with a card (onramp)
 
@@ -171,8 +166,8 @@ auto-starts the MCP server — verify with `/mcp`. Full steps: [`plugin/README.m
   from a verified signature; free/credit ops are EIP-712 identity-signed and paid ops settle
   USDC via x402 (EIP-3009 `transferWithAuthorization`). In account-key mode the opaque `ak_…`
   bearer is the identity (the server stores only its hash and names storage by it); ops carry
-  the bearer and either debit prepaid credits (no per-op signature) or, via inline pay-per-op
-  (`opInlinePayer` / `AGENTKV_INLINE`), settle an x402 payment for that op directly with no
+  the bearer and either debit prepaid credits (no per-op signature) or, via the SDK's inline
+  pay-per-op hook (`opInlinePayer`), settle an x402 payment for that op directly with no
   prepaid balance at all. Either way the paying wallet is decoupled from the data: any signing
   wallet can fund an account-keyed namespace.
 - **Zero-knowledge.** The SDK derives an AES-256-GCM key (HKDF from the wallet key in

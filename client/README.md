@@ -3,8 +3,8 @@
 The TypeScript SDK for [AgentKV](https://github.com/agentx402-ai/agentkv) — an agent-native,
 encrypted key-value store paid per request over [x402](https://x402.org). **Wallet-native by
 default** — your wallet address is the namespace, no signup — with an opt-in **account-key mode**
-(an `ak_…` bearer token that owns the namespace, decoupled from the paying wallet) for managed
-wallets that can't sign. Values are **encrypted client-side** (AES-256-GCM) before they leave your
+(an `ak_…` bearer token that owns the namespace, decoupled from the paying wallet) for when a
+separate wallet pays. Values are **encrypted client-side** (AES-256-GCM) before they leave your
 process, so the server is zero-knowledge.
 
 ```bash
@@ -34,7 +34,7 @@ const credits = await kv.balance();
 > returns `v ∈ {0, 1}` throws `invalid_config` rather than silently deriving different key
 > material — those signers must pin an explicit `encryptionKey` too.
 
-### Account-key mode (managed wallets that can't sign)
+### Account-key mode (a separate wallet pays)
 
 Pass an `ak_…` bearer token plus a **local** encryption key instead of a wallet. The bearer owns
 the namespace and its prepaid credits; any signing wallet funds it (the payer funds, the bearer
@@ -52,9 +52,8 @@ await kv.set("session:plan", plan); // bearer-authenticated; debits prepaid cred
 
 In account-key mode `deposit()` uses the configured `topoffPayer` when one is set (the hook
 is asked to buy that many credits, then the new balance is reported). With no `topoffPayer`
-it throws — fund the account by depositing to `<endpoint>/account/deposit` from any signing
-wallet, e.g. with
-[awal](https://www.npmjs.com/package/awal).
+it throws — fund the account with `fundAccount(payer, amountUsd)`, where `payer` is a private
+key or a viem account.
 
 ### `topoffPayer` — account-key auto top-off
 
@@ -85,8 +84,7 @@ the same `Idempotency-Key` — exactly-once). Top-offs count against
 
 An alternative to `topoffPayer` for account-key mode: instead of buying a
 prepaid-credit top-off, `opInlinePayer` routes the **whole failing op** through
-an external x402 transport (e.g. [awal](https://www.npmjs.com/package/awal)'s
-`awal x402 pay`) that does its own discovery → pay → retry:
+an external x402 transport that you supply, which does its own discovery → pay → retry:
 
 ```ts
 const kv = new AgentKV({
@@ -129,7 +127,7 @@ pay-per-call bootstrap (bootstrap: true / AGENTKV_BOOTSTRAP=1)
 Two ways to get past it:
 
 1. **Deposit first, then use `topoffPayer` / `opInlinePayer` as normal** — one explicit deposit
-   (e.g. `fundAccount(payer, 1)` or an out-of-band `awal x402 pay …/account/deposit`)
+   (e.g. `fundAccount(payer, 1)`)
    provisions the account; every op after that is `insufficient_credits`, which the hooks
    already handle.
 2. **Opt in to pay-per-call bootstrap** — pass `bootstrap: true` and the very first `402` (even

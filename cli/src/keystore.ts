@@ -136,7 +136,7 @@ export function getOrCreateStoredWallet(env: NodeJS.ProcessEnv = process.env): S
 }
 
 // ── Account-key mode ──────────────────────────────────────────────────────────
-// A managed account (e.g. an awal-funded wallet that cannot sign) authenticates with
+// An account (paid for by a wallet separate from the identity) authenticates with
 // an opaque `ak_…` bearer token + a LOCAL 32-byte AES encryption key. BOTH are
 // unrecoverable secrets (the worker stores only the bearer's hash). Unlike the wallet,
 // the account is NOT auto-provisioned — it must be funded by a real >=$1 deposit — so

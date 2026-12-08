@@ -1,5 +1,5 @@
 // client/src/index.ts
-export const VERSION = "0.4.3";
+export const VERSION = "0.5.0";
 
 import { assertFiniteUsd, fetchWithRetry, SpendLedger } from "@agentx402-ai/core";
 import { getAddress, hexToBytes } from "viem";
@@ -1015,7 +1015,7 @@ export class AgentKV {
             this.trackBalance(res);
           }
         }
-        // Inline opt-in: route the WHOLE op through an external x402 transport (e.g. awal)
+        // Inline opt-in: route the WHOLE op through an external x402 transport
         // instead of a credit top-off. Mutually exclusive with topoffPayer PER OP.
         if (res.status === 402 && this.opInlinePayer && !this.topoffPayer) {
           // Once inline is taken, the credit path is abandoned — its recordSpend(creditCostUsd)
@@ -1581,7 +1581,7 @@ export class AgentKV {
     } catch (e) {
       const detail = e instanceof Error ? e.message : String(e);
       throw new AgentKVError(
-        `account top-off failed: ${detail} — check the payer wallet's USDC balance (e.g. 'awal balance'; fund by sending USDC to its address)`,
+        `account top-off failed: ${detail} — check the payer wallet's USDC balance (fund it by sending USDC on Base to its address)`,
         "account_topoff_failed",
         0,
       );
@@ -1597,12 +1597,12 @@ export class AgentKV {
     // only reached when NO topoffPayer is configured — deposit() aliases to the payer
     // hook instead of runDeposit when one is set (see deposit() above). Fund it
     // instead: fundAccount(payer, amountUsd) is the in-SDK path (an external payer wallet
-    // credits this account's namespace); the CLI/awal routes remain for out-of-process funding.
+    // credits this account's namespace); 'agentkv account fund' remains for out-of-process funding.
     if (this.accountKey) {
       throw new AgentKVError(
         "Account-key mode has no signing wallet. Fund this account with " +
-          "fundAccount(payerKeyOrSigner, amountUsd), or via 'agentkv fund', or awal: " +
-          `awal x402 pay ${this.route({ base: "/account/deposit" }).url} --headers '{"Authorization":"Bearer <ak>"}'.`,
+          "fundAccount(payerKeyOrSigner, amountUsd), or 'agentkv account fund <usd>' " +
+          `(deposit route: ${this.route({ base: "/account/deposit" }).url}).`,
         "no_signer",
         0,
       );
@@ -1834,7 +1834,7 @@ export class AgentKV {
    * header — the inline-path mirror of `settledTxHash()` above, but reading a
    * plain `Record<string,string>` (the hook's own headers, not a `Response`) and
    * returning the `amount` field instead of the `txHash`. Case-insensitive header
-   * lookup: an external transport (e.g. awal) is not guaranteed to preserve the
+   * lookup: an external transport is not guaranteed to preserve the
    * worker's exact `PAYMENT-RESPONSE` casing. Returns `undefined` when the header
    * is absent/unparsable OR the op settled nothing (served from existing credits,
    * `txHash: ""`) — callers fall back to the credit-equivalent op price.

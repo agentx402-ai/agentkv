@@ -86,53 +86,30 @@ plaintext locally so it can be *used*, with local-observer tradeoffs to be aware
   cap across the client's lifetime); both are optional and a malformed value fails closed. They are
   independent knobs — the per-op cap is not silently reused as a session budget.
 
-## Account-key auto top-off (subprocess surface)
+## Account-key auto top-off (private key)
 
-`AGENTKV_TOPOFF=awal` makes the CLI spawn `npx -y awal@2.12.0 x402 pay` (the version pinned as
-`AWAL_SPEC` in `cli/src/awal.ts`, bumped in lockstep with the skill docs) to fund
-`/account/deposit`. Containment properties, as implemented in `cli/src/awal.ts`:
+`AGENTKV_TOPOFF=key` makes the CLI sign deposits itself, with a payer private key held in process
+memory. No subprocess is involved. As implemented in `cli/src/keyTopoff.ts` and
+`cli/src/payerKey.ts`:
 
-- **No shell.** The subprocess is spawned via Node's `execFile` with an argv array (`npx`, plus
-  the fixed flags); nothing is string-interpolated into a shell, so there is no injection surface
-  through the deposit URL, bearer, or amount.
-- **Validated inputs, checked before spawn.** The bearer must match `^ak_[0-9a-f]{64}$`; the
-  deposit URL must parse and be `http:`/`https:` with a pathname of exactly `/account/deposit`
-  (the URL itself is always the client's own configured endpoint — the SDK constructs it
-  internally and never accepts a caller-supplied deposit URL); and `maxAmountAtomic` must be a
-  positive integer. Any failed check throws before `execFile` ever runs.
-- **Bounded spend.** `--max-amount` is always passed, set to exactly the configured top-off
-  (`prepay.topoff`, in atomic USDC units); the SDK (`client/src/index.ts`) holds a single-flight
-  guard so at most one top-off is in flight at a time, and a hard-402 (insufficient credits)
-  retries the failing op at most once, after at most one top-off. Top-offs are recorded against
-  `AGENTKV_MAX_SESSION_SPEND_USD` only, never the per-operation `AGENTKV_MAX_SPEND_USD` cap.
-- **Bearer hygiene.** The `ak_…` token travels only inside the subprocess argv (an `-h` header
-  arg) — it is never written to a log. If the subprocess itself fails (`execFile`'s error embeds
-  the full argv, bearer included) or awal's own `--json` output reports an error, the token is
-  redacted (`ak_…`) from the resulting error message before it propagates; a rejected `topoffPayer`
-  call surfaces to the SDK as `account_topoff_failed`, and neither the accountKey nor the URL
-  appears in the pre-spawn validation error messages.
-
-## Account-key inline pay (subprocess surface)
-
-`AGENTKV_INLINE=awal` wires the SDK's `opInlinePayer` hook to route a whole account-key
-`set()`/`get()` op through `npx -y awal@2.12.0 x402 pay` (same `AWAL_SPEC`-pinned version as the
-top-off above, `cli/src/awalInline.ts`) as an alternative to auto top-off (they are mutually
-exclusive per op — if both are configured, top-off takes precedence and inline pay never fires) —
-this settles that op's price on-chain per-request rather than debiting prepaid credits. Containment mirrors
-`cli/src/awal.ts`:
-
-- **No shell.** Spawned via `execFile` with an argv array; the URL, bearer, body, and amount are
-  never string-interpolated into a shell.
-- **Validated inputs, checked before spawn.** The `Authorization` header must match
-  `Bearer ak_[0-9a-f]{64}`; the URL must be `http:`/`https:` with a pathname under `/kv/` (refuses
-  to pay any other route); `maxAmountAtomic` must be a positive integer; and the method must be
-  `POST` or `GET`. Any failed check throws before `execFile` ever runs.
-- **Bounded spend.** `--max-amount` is always passed as the op's own price (`maxAmountAtomic`), so
-  a single inline-paid op cannot settle for more than it quoted.
-- **Bearer hygiene.** The bearer travels only inside the subprocess argv (a JSON-stringified `-h`
-  headers arg) — it is never logged. Both a subprocess failure (`execFile`'s error embeds the full
-  argv) and any error awal itself reports are redacted (`ak_…`) before propagating to the SDK.
-- **Fixed timeout.** The subprocess is bounded to 120s (`windowsHide` on Windows).
+- **Which key pays.** `AGENTKV_PAYER_KEY`, then `AGENTKV_PRIVATE_KEY`, then an existing
+  `wallet.json`. A set but malformed value is an error, never a fall-through to another wallet,
+  and no wallet is ever created for this purpose. The signer is built at start-up, before the MCP
+  server scrubs key variables from its environment.
+- **Checked before anything is signed.** The deposit URL must be on the configured endpoint's
+  origin with a pathname of `/account/deposit`; `maxAmountAtomic` must be a positive integer; and
+  the amount must be whole dollars within that ceiling.
+- **Bounded spend.** The payment is signed for exactly the configured top-off (`prepay.topoff`) on
+  the configured network. The recipient address is the one the configured endpoint quotes; the CLI
+  does not pin it. The SDK holds a single-flight guard so at most one top-off is in flight, and a
+  hard 402 retries the failing op at most once. Top-offs count against
+  `AGENTKV_MAX_SESSION_SPEND_USD` only, never the per-operation `AGENTKV_MAX_SPEND_USD` cap, so
+  `agentkv mcp` refuses to start key top-ups without a session cap. One-off CLI commands and SDK
+  users are not required to set one.
+- **Lost responses.** Retries within one deposit reuse the same payment. A later op after a lost
+  response can deposit again; the money is credited to your own account.
+- **Hygiene.** The `ak_…` token is redacted from top-off errors, which name only the payer's
+  public address.
 
 ## Release integrity
 

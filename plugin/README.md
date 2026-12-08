@@ -72,19 +72,18 @@ it on Base (or call `agentkv_fund` for a card→USDC onramp URL that delivers US
 then call `agentkv_deposit` (minimum **$1**) to credit the namespace. Reads and writes are then
 paid automatically from credits.
 
-> **Managed wallets / account-key mode.** For a managed wallet that can't sign, AgentKV supports an
-> opt-in **account-key** mode (an `ak_…` bearer token owns the namespace, funded by any signing
-> wallet). In that mode the two wallet-funding tools — `agentkv_deposit` and `agentkv_fund` — are
-> disabled (they refuse with a structured error), since there is no wallet to deposit or buy USDC
-> into; fund the account by depositing to `<endpoint>/account/deposit` instead. With
-> `AGENTKV_TOPOFF=awal` set, insufficient credits self-heal automatically — no action needed;
-> without it, on an insufficient-credits error run
-> `awal x402 pay <endpoint>/account/deposit --headers '{"Authorization":"Bearer <ak>"}'` and retry. Prefer to
-> skip prepaid credits entirely? Set `AGENTKV_INLINE=awal` instead to pay each op inline via x402
-> as it happens. See the skill's **Account-key mode** section for setup.
+> **Account-key mode.** AgentKV also supports an opt-in **account-key** mode (an `ak_…` bearer
+> token owns the namespace; a separate wallet pays). In that mode `agentkv_deposit` and
+> `agentkv_fund` are disabled (they refuse with a structured error). Fund the account with
+> `agentkv account fund <usd>`. `AGENTKV_TOPOFF=key` makes the server top itself up from the payer
+> wallet, but the plugin does not pass that setting itself: it applies when you run `agentkv mcp`
+> yourself, or when your host passes your environment through. It requires a session spend cap. See
+> the skill's **Account-key mode** section.
+
+Funding the wallet from Coinbase Wallet MCP is described in the skill.
 
 See the [skill](./agentkv/skills/agentkv/SKILL.md) for the full tool reference, pricing, spend-cap
-guidance, account-key/managed-wallet setup, and the shared-fleet-state pattern.
+guidance, account-key setup, and the shared-fleet-state pattern.
 
 ## Layout
 

@@ -2,49 +2,12 @@ import { AgentKV, isAccountKeyFormat } from "@agentkv/client";
 import { privateKeyToAccount } from "viem/accounts";
 import { parseFlags } from "../args";
 import { readConfigFile, resolveConfig } from "../config";
-import {
-  accountPath,
-  createStoredAccount,
-  getOrCreateStoredWallet,
-  peekStoredAccount,
-  peekStoredWallet,
-} from "../keystore";
+import { accountPath, createStoredAccount, peekStoredAccount } from "../keystore";
 import { EXIT, printError, printJson, type Writer } from "../output";
+import { payerAddress, resolvePayerKey } from "../payerKey";
 
-const PAYER_KEY_RE = /^0x[0-9a-fA-F]{64}$/;
-
-/**
- * Resolve the PAYER private key that funds an account deposit, deliberately
- * INDEPENDENT of the configured account (the owner). Precedence:
- *   AGENTKV_PAYER_KEY  >  AGENTKV_PRIVATE_KEY  >  wallet.json
- * There is deliberately NO flag for this: argv is readable by other processes
- * (`ps`, /proc/<pid>/cmdline) and is written to shell history, so key material
- * only ever arrives via the environment or the local keystore.
- * The first NON-EMPTY source is authoritative: if it is malformed we THROW rather
- * than silently fall through to a different wallet (a typo'd payer key must not
- * quietly spend from wallet.json). The stored wallet is used ONLY if it already
- * exists — funding never auto-provisions a (brand-new, empty) wallet. Returns
- * undefined when no payer is resolvable. The raw key is never logged.
- */
-function resolvePayerKey(env: NodeJS.ProcessEnv): `0x${string}` | undefined {
-  const explicit = env.AGENTKV_PAYER_KEY?.trim() || env.AGENTKV_PRIVATE_KEY?.trim() || "";
-  if (explicit) {
-    if (!PAYER_KEY_RE.test(explicit)) {
-      throw new Error(
-        "payer key must be a 0x-prefixed 32-byte hex private key " +
-          "(from AGENTKV_PAYER_KEY / AGENTKV_PRIVATE_KEY)",
-      );
-    }
-    return explicit as `0x${string}`;
-  }
-  // Stored wallet.json — only if it ALREADY exists (peek returns null otherwise), so
-  // funding never mints a fresh, unfunded wallet as a side effect.
-  if (peekStoredWallet(env)) return getOrCreateStoredWallet(env).privateKey;
-  return undefined;
-}
-
-// `agentkv account` — opt-in account-key mode for MANAGED wallets that cannot sign
-// (e.g. awal). An account authenticates with an opaque `ak_…` bearer token + a LOCAL
+// `agentkv account` — opt-in account-key mode, where the paying wallet is separate from
+// the identity. An account authenticates with an opaque `ak_…` bearer token + a LOCAL
 // 32-byte AES key. BOTH are unrecoverable secrets (the worker stores only the bearer's
 // hash). Unlike the auto-provisioned wallet, an account is NOT auto-created — it must be
 // funded by a real >=$1 deposit — so creation is explicit (`account new`), then funded.
@@ -86,8 +49,8 @@ export async function runAccount(
       path: acct.path,
       note:
         "Back up these — they are UNRECOVERABLE (the server stores only a hash of the account key). " +
-        `Fund this account by depositing >=$1 to ${cfg.endpoint}/account/deposit from a wallet that can sign ` +
-        "(e.g. awal). To buy USDC with a card for such a signing wallet, run `agentkv fund`.",
+        "Fund this account with `agentkv account fund <usd>` (>= $1), paying from AGENTKV_PAYER_KEY or " +
+        `your local wallet (deposit route: ${cfg.endpoint}/account/deposit).`,
     });
     return EXIT.OK;
   }
@@ -126,6 +89,10 @@ export async function runAccount(
       });
       return EXIT.OK;
     }
+
+    // The wallet that would pay for a deposit — the address to send USDC to.
+    const payer = payerAddress(env);
+    const payerField = payer ? { payerAddress: payer } : {};
 
     if (reveal) {
       if (envAccount) {
@@ -184,6 +151,7 @@ export async function runAccount(
       printJson(io.stdout, {
         configured: true,
         source: "AGENTKV_ACCOUNT_KEY env",
+        ...payerField,
         note: "Account configured from the environment (AGENTKV_ACCOUNT_KEY). Its account key + encryption key are unrecoverable — back them up. Use --reveal to print them.",
         ...(balance !== undefined ? { balance } : {}),
         ...(balanceError ? { balanceError } : {}),
@@ -193,6 +161,7 @@ export async function runAccount(
     printJson(io.stdout, {
       source: "local account file",
       path: stored!.path,
+      ...payerField,
       note: "Back up this file — its account key + encryption key are unrecoverable. Use --reveal to print them.",
       ...(balance !== undefined ? { balance } : {}),
       ...(balanceError ? { balanceError } : {}),

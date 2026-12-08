@@ -37,14 +37,14 @@ export interface TopoffPayerRequest {
   accountKey: string;
   /** Requested top-off in USD (= `prepay.topoff`, >= $1 — the server minimum). */
   amountUsd: number;
-  /** Hard payment ceiling in atomic USDC units (1e6 = $1) the hook MUST enforce (e.g. awal `--max-amount`). */
+  /** Hard payment ceiling in atomic USDC units (1e6 = $1) the hook MUST enforce. */
   maxAmountAtomic: number;
 }
 
 /**
  * Request handed to `opInlinePayer`: the WHOLE encrypted account-key `set`/`get`
- * op, ready to send as-is. The hook drives its OWN 402→pay→retry (e.g. via
- * `awal x402 pay`) and returns the final response — the client never sees the
+ * op, ready to send as-is. The hook drives its OWN 402→pay→retry
+ * and returns the final response — the client never sees the
  * intermediate 402 on this path.
  */
 export interface OpInlineRequest {
@@ -55,7 +55,7 @@ export interface OpInlineRequest {
   body?: string;
   /** Full request headers: bearer `Authorization`, `Idempotency-Key`, `content-type` (POST). */
   headers: Record<string, string>;
-  /** Hard payment ceiling in atomic USDC units (1e6 = $1) the hook MUST enforce (e.g. awal `--max-amount`). */
+  /** Hard payment ceiling in atomic USDC units (1e6 = $1) the hook MUST enforce. */
   maxAmountAtomic: number;
 }
 
@@ -131,7 +131,7 @@ interface AgentKVCommon {
   topoffPayer?: (req: TopoffPayerRequest) => Promise<void>;
   /**
    * ACCOUNT-KEY MODE ONLY: routes a WHOLE `set`/`get` op through an external inline
-   * x402 transport (e.g. `awal x402 pay`) instead of the stage-1 deposit top-off —
+   * x402 transport instead of the stage-1 deposit top-off —
    * opt-in, pay-per-op, no `prepay` required. Called on a hard 402 (insufficient
    * credits): the client hands the hook the complete encrypted request
    * (`{url, method, body, headers}`, already bearer-authenticated and

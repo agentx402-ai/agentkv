@@ -1,6 +1,6 @@
 ---
 name: agentkv
-description: Use AgentKV to read and write persistent, encrypted key-value data that survives across sessions. Wallet-native by default (your wallet is the namespace, no signup), with an opt-in account-key (ak_ bearer token) mode for managed wallets that can't sign; paid in USDC via x402, zero-knowledge to the server. Use for durable cross-session memory and shared fleet state; for secrets/credentials use the secret-safe tools (set_from_env/set_from_file, get_to_file/run_with_secret) so the plaintext never enters the model context.
+description: Use AgentKV to read and write persistent, encrypted key-value data that survives across sessions. Wallet-native by default (your wallet is the namespace, no signup), with an opt-in account-key (ak_ bearer token) mode where a separate wallet pays; paid in USDC via x402, zero-knowledge to the server. Use for durable cross-session memory and shared fleet state; for secrets/credentials use the secret-safe tools (set_from_env/set_from_file, get_to_file/run_with_secret) so the plaintext never enters the model context.
 ---
 
 # AgentKV Skill
@@ -8,7 +8,7 @@ description: Use AgentKV to read and write persistent, encrypted key-value data 
 AgentKV is an agent-native key-value store. You hold **one AgentKV account**, held one of two ways (auto-detected by the client) — same data, same credits, same zero-knowledge encryption:
 
 - **Wallet-as-key** (the default): a signable wallet *is* the account. Its **address is the namespace** and its key derives the AES key. AgentKV auto-provisions one on first use — no accounts, no API keys, no sign-up.
-- **Account-key**: for a *managed* wallet that can't sign (e.g. [awal](https://www.npmjs.com/package/awal)), an opaque `ak_…` **bearer token** is the identity + namespace and a **local** encryption key encrypts — decoupled from the paying wallet, so any signing wallet can fund the account.
+- **Account-key**: an opaque `ak_…` **bearer token** is the identity + namespace and a **local** encryption key encrypts — decoupled from the paying wallet, so any signing wallet can fund the account.
 
 Values are encrypted client-side (AES-256-GCM) before reaching the server, so the server is zero-knowledge. Storage costs real USDC on Base (mainnet) or Base Sepolia (testnet), charged per operation via the x402 protocol.
 
@@ -42,7 +42,7 @@ The `agentkv` MCP server exposes twelve tools — eight core, plus four **secret
 | `agentkv_set` | Write an encrypted value under a key. Accepts an optional TTL (days). | ~$0.005 USDC |
 | `agentkv_get` | Read and decrypt a value by key. Sliding TTL resets expiry by default. | ~$0.003 USDC |
 | `agentkv_delete` | Delete a key immediately. | Free |
-| `agentkv_deposit` | Deposit USDC credits to the wallet's namespace to pre-fund operations. **Refused in account-key mode** (a managed account has no wallet — fund it via `<endpoint>/account/deposit`). | USDC purchase |
+| `agentkv_deposit` | Deposit USDC credits to the wallet's namespace to pre-fund operations. **Refused in account-key mode** (the account has no wallet): rely on `AGENTKV_TOPOFF=key`, or ask the user to run `agentkv account fund <usd>`. | USDC purchase |
 | `agentkv_balance` | Check the current USDC credit balance for the wallet namespace. | Free |
 | `agentkv_wallet_address` | Return the wallet address (namespace identifier). Informational. | Free |
 | `agentkv_fund` | Return a card→USDC onramp URL that delivers USDC to the wallet on Base. Builds a URL only — no payment is made. **Refused in account-key mode** (no wallet to buy USDC into). | Free |
@@ -100,28 +100,52 @@ Read your wallet address with `agentkv_wallet_address`, send USDC to it on Base 
 `agentkv_deposit` with an amount (minimum **$1**) to credit the namespace. Reads and writes are
 then paid automatically from credits.
 
-### Account-key mode (managed wallets / awal)
+### Funding with Coinbase Wallet MCP
 
-A managed wallet that can't sign uses **account-key mode** instead of a wallet. Outside the plugin,
-the CLI mints and funds an account:
+If your agent has Coinbase Wallet MCP (`https://wallet-mcp.coinbase.com`) connected, it can
+send USDC to the wallet AgentKV pays from.
+
+1. **Get the address.** Wallet mode: the `agentkv_wallet_address` tool, or `agentkv wallet show`
+   (the wallet is created on first use). Account-key mode: `payerAddress` from
+   `agentkv_wallet_address` or `agentkv account show`. That is the paying wallet, not the account.
+2. **Agree an amount with the user.**
+3. **Send it** with Wallet MCP `send`: `asset: "USDC"`, `chain: "base"`, `recipient: <address>`,
+   `amount`. A budgeted (headless) session also needs an `idempotencyKey` (a new UUID per send;
+   reuse it only to retry that same send). In approval mode the user gets a link to approve.
+4. **Confirm** with `get_request_status` before relying on the money. Never repeat an uncertain
+   send under a new key.
+5. **Use it.** Wallet mode pays per call from that balance, or call `agentkv_deposit` (minimum $1)
+   for cheaper prepaid credits. Account-key mode needs a deposit: `AGENTKV_TOPOFF=key`, or
+   `agentkv account fund <usd>` (whole dollars, minimum $1).
+
+Keep the balance small and back up the key file. Set `AGENTKV_MAX_SPEND_USD` (per operation) and
+`AGENTKV_MAX_SESSION_SPEND_USD` (cumulative; the only cap that bounds automatic top-ups).
+
+Tested so far: one USDC send from a budgeted session, which needed no ETH. Approval mode is
+untested. Paying AgentKV's API directly through Wallet MCP is not supported, because values are
+encrypted in this client.
+
+### Account-key mode (the paying wallet is separate)
+
+Outside the plugin, the user mints and funds an account. Ask the user to run these themselves:
+`account new`, `account show --reveal` and `wallet new` print secrets, which must not pass through
+your context.
 
 ```bash
 agentkv account new        # mint ak_… + a local encryption key (saved 0600) — BACK THEM UP, unrecoverable
-# Fund it from ANY signing wallet (a real ≥$1 deposit creates the account on the first deposit):
-awal x402 pay https://api.agentx402.ai/v1/account/deposit --headers '{"Authorization":"Bearer ak_..."}'
+# Fund it (a real ≥$1 whole-dollar deposit creates the account), paid by AGENTKV_PAYER_KEY or the local wallet:
+agentkv account fund 5
 ```
 
 Then set `AGENTKV_ACCOUNT_KEY=ak_…` and `AGENTKV_ENCRYPTION_KEY=0x…` (the local AES key — required
-in account mode, there's no wallet to derive one from). The account is the namespace; by default
-reads/writes carry only the bearer and debit prepaid credits — no per-op signature. Either way it
-stays zero-knowledge to the server. Any signing wallet can top up the same account.
+in account mode, there's no wallet to derive one from). The account is the namespace; reads and
+writes carry only the bearer and debit prepaid credits. It stays zero-knowledge to the server.
 
-With `AGENTKV_TOPOFF=awal` also set, insufficient credits self-heal — no action needed, the
-CLI/MCP session pays its own top-off via awal and continues. Without it, on an
-insufficient-credits error run `awal x402 pay <endpoint>/account/deposit --headers
-'{"Authorization":"Bearer <ak>"}'` and retry. Alternatively, set `AGENTKV_INLINE=awal` to pay per-op inline: each
-request carries a payment signature alongside the bearer and settles on-chain immediately, so
-prepaid credits aren't required at all.
+With `AGENTKV_TOPOFF=key` also set, the server deposits from the payer wallet when credits run low.
+The plugin does not pass that setting (or `AGENTKV_PAYER_KEY`) itself; it applies only if the server's
+environment has it, and then the session spend cap must be set too or the server will not start.
+Without it, on an insufficient-credits error ask the user to run `agentkv account fund <usd>`, then
+retry. `AGENTKV_TOPOFF=awal` and `AGENTKV_INLINE` are no longer supported.
 
 ---
 

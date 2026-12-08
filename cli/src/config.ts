@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AgentKV, AgentKVError, isAccountKeyFormat } from "@agentkv/client";
 import { privateKeyToAccount } from "viem/accounts";
-import { awalTopoffPayer } from "./awal";
-import { awalInlinePayer } from "./awalInline";
 import { agentkvDir, getOrCreateStoredWallet, peekStoredAccount } from "./keystore";
+import { keyTopoffPayer } from "./keyTopoff";
+import { resolvePayerKey } from "./payerKey";
 
 /**
  * Hosted AgentKV service — used when no endpoint is configured. This is a bare
@@ -30,13 +30,13 @@ export interface ResolvedConfig {
   onrampProvider?: string;
   /** Provider config bag (e.g. Coinbase `appId`). Values may be undefined. */
   onrampConfig?: Record<string, string | undefined>;
-  /** Auto top-off payer id from AGENTKV_TOPOFF ("awal" is the only recognized value). */
+  /** Auto top-off payer id from AGENTKV_TOPOFF ("key" is the only supported value). */
   topoff?: string;
   /** Prepay watermark (USD) from AGENTKV_PREPAY_WATERMARK; only used with `topoff`. */
   prepayWatermarkUsd?: number;
   /** Prepay top-off amount (USD) from AGENTKV_PREPAY_TOPOFF; only used with `topoff`. */
   prepayTopoffUsd?: number;
-  /** Inline pay-per-op payer id from AGENTKV_INLINE ("awal" is the only recognized value). */
+  /** AGENTKV_INLINE is removed; read only so that setting it fails loudly. */
   inline?: string;
   /**
    * Pay-per-call bootstrap opt-in from AGENTKV_BOOTSTRAP ("1"/"true" -> true; unset ->
@@ -165,8 +165,7 @@ export function resolveConfig(
     topoff: envStr(env.AGENTKV_TOPOFF),
     prepayWatermarkUsd: numOrThrow(env.AGENTKV_PREPAY_WATERMARK, "AGENTKV_PREPAY_WATERMARK"),
     prepayTopoffUsd: numOrThrow(env.AGENTKV_PREPAY_TOPOFF, "AGENTKV_PREPAY_TOPOFF"),
-    // Inline pay-per-op transport: env-only, account-key mode only (validated at
-    // client construction, same as `topoff`, where the auth mode is known).
+    // Removed setting, kept so clientFromConfig can reject it instead of ignoring it.
     inline: envStr(env.AGENTKV_INLINE),
     // Bootstrap opt-in: env-only, account-key mode only (validated at client construction).
     // Undefined (not just false) when unset, so clientFromConfig can distinguish "not
@@ -185,8 +184,8 @@ function envStr(s?: string): string | undefined {
 /**
  * Parse a boolean env var STRICTLY: "1"/"true" -> true, "0"/"false" -> false
  * (case-insensitive); unset/empty/whitespace-only -> undefined (not provided).
- * Any other value THROWS — parity with AGENTKV_TOPOFF/AGENTKV_INLINE, which
- * reject unrecognized values rather than silently coercing a typo ("ture",
+ * Any other value THROWS — parity with AGENTKV_TOPOFF, which
+ * rejects unrecognized values rather than silently coercing a typo ("ture",
  * "yes") into a behavior the user didn't choose.
  */
 function envBool(s: string | undefined, name: string): boolean | undefined {
@@ -252,6 +251,29 @@ export function clientFromConfig(
   cfg: ResolvedConfig,
   opts?: { notify?: (msg: string) => void; env?: NodeJS.ProcessEnv },
 ): AgentKV {
+  // Retired settings fail loudly in BOTH auth modes: silently ignoring one would leave
+  // a user believing their account still tops itself up.
+  if (cfg.inline !== undefined) {
+    throw new AgentKVError(
+      "AGENTKV_INLINE has been removed. Use wallet mode (pays per call), or AGENTKV_TOPOFF=key " +
+        "to top up an account from a private key",
+      "invalid_config",
+      0,
+    );
+  }
+  if (cfg.topoff === "awal") {
+    // With awal this was only a ceiling; with a key it is what gets deposited.
+    const amountNote =
+      cfg.prepayTopoffUsd === undefined
+        ? ""
+        : `. Check AGENTKV_PREPAY_TOPOFF first: it is now the exact amount deposited each time ($${cfg.prepayTopoffUsd}), no longer a ceiling`;
+    throw new AgentKVError(
+      "AGENTKV_TOPOFF=awal: AWAL is being retired by Coinbase. Use AGENTKV_TOPOFF=key with " +
+        `AGENTKV_PAYER_KEY (or an existing local wallet)${amountNote}`,
+      "invalid_config",
+      0,
+    );
+  }
   // Per-op and cumulative-session caps are independent knobs (AGENTKV_MAX_SPEND_USD vs
   // AGENTKV_MAX_SESSION_SPEND_USD). The session cap is left unset unless explicitly
   // configured, so a per-op ceiling on a long-lived MCP server never silently becomes a
@@ -263,7 +285,7 @@ export function clientFromConfig(
     maxSessionSpendUsd: cfg.maxSessionSpendUsd,
   };
 
-  // Account-key mode (managed wallets that can't sign) is OPT-IN. It's selected iff:
+  // Account-key mode (the paying wallet is separate from the identity) is OPT-IN. It's selected iff:
   //   (AGENTKV_ACCOUNT_KEY env is set) OR (an account.json file exists AND no
   //    AGENTKV_PRIVATE_KEY env is set).
   // i.e. an explicit wallet key (AGENTKV_PRIVATE_KEY) always wins over a stored account
@@ -305,14 +327,13 @@ export function clientFromConfig(
           : "account.json is missing or has a malformed encryptionKey (the local 32-byte AES key)",
       );
     }
-    // Auto top-off (account-key only). AGENTKV_TOPOFF=awal turns on prepay with a
-    // payer hook that shells to `npx awal x402 pay …/account/deposit`. Prepay
-    // amounts default to watermark $0.50 / top-off $1 (the server deposit minimum),
-    // refined by AGENTKV_PREPAY_WATERMARK / AGENTKV_PREPAY_TOPOFF. Fail closed on
-    // config that would otherwise be silently inert.
-    if (cfg.topoff !== undefined && cfg.topoff !== "awal") {
+    // Auto top-off (account-key only). AGENTKV_TOPOFF=key turns on prepay with a payer
+    // that deposits from a local private key. Prepay amounts default to watermark $0.50 /
+    // top-off $1 (the server deposit minimum), refined by AGENTKV_PREPAY_WATERMARK /
+    // AGENTKV_PREPAY_TOPOFF. Fail closed on config that would otherwise be silently inert.
+    if (cfg.topoff !== undefined && cfg.topoff !== "key") {
       throw new AgentKVError(
-        `AGENTKV_TOPOFF: unrecognized value ${JSON.stringify(cfg.topoff)} (only "awal" is supported)`,
+        `AGENTKV_TOPOFF: unrecognized value ${JSON.stringify(cfg.topoff)} (only "key" is supported)`,
         "invalid_config",
         0,
       );
@@ -322,65 +343,64 @@ export function clientFromConfig(
       (cfg.prepayWatermarkUsd !== undefined || cfg.prepayTopoffUsd !== undefined)
     ) {
       throw new AgentKVError(
-        "AGENTKV_PREPAY_WATERMARK/AGENTKV_PREPAY_TOPOFF require AGENTKV_TOPOFF=awal",
+        "AGENTKV_PREPAY_WATERMARK/AGENTKV_PREPAY_TOPOFF require AGENTKV_TOPOFF=key",
         "invalid_config",
         0,
       );
     }
-    // Inline pay-per-op (account-key only). AGENTKV_INLINE=awal wires a payer hook
-    // that shells to `npx awal x402 pay …/kv/<digest>` for the WHOLE op instead of a
-    // stage-1 deposit top-off — opt-in, no `prepay` required (pay-per-op). Mutually
-    // exclusive PER OP with `topoffPayer` at the SDK layer (topoffPayer always wins
-    // when both are configured, client/README.md); the CLI still wires both hooks
-    // when both env vars are set, matching that documented precedence rather than
-    // second-guessing it here.
-    if (cfg.inline !== undefined && cfg.inline !== "awal") {
-      throw new AgentKVError(
-        `AGENTKV_INLINE: unrecognized value ${JSON.stringify(cfg.inline)} (only "awal" is supported)`,
-        "invalid_config",
-        0,
-      );
-    }
-    const opInlinePayer = cfg.inline === "awal" ? awalInlinePayer() : undefined;
     // Bootstrap authorization: explicit env opt-in, OR the key came from the
     // account.json THIS CLI minted (a file we wrote can't be a typo). Env-supplied
     // keys stay opt-in: env/config is where typos live.
     const bootstrap = cfg.bootstrap === true || (cfg.accountKey === undefined && stored !== null);
-    if (cfg.topoff === "awal") {
-      return new AgentKV({
-        ...base,
-        accountKey,
-        encryptionKey,
-        prepay: {
-          watermark: cfg.prepayWatermarkUsd ?? 0.5,
-          topoff: cfg.prepayTopoffUsd ?? 1,
-        },
-        topoffPayer: awalTopoffPayer(),
-        bootstrap,
-        ...(opInlinePayer ? { opInlinePayer } : {}),
-      });
+    if (cfg.topoff === undefined) {
+      return new AgentKV({ ...base, accountKey, encryptionKey, bootstrap });
+    }
+    const topoff = cfg.prepayTopoffUsd ?? 1;
+    // Deposits from a key are whole dollars; catch it now, not at the first top-off.
+    if (!Number.isInteger(topoff) || topoff < 1) {
+      throw new AgentKVError(
+        "AGENTKV_PREPAY_TOPOFF must be a whole number of US dollars >= 1",
+        "invalid_config",
+        0,
+      );
+    }
+    // The signer is built NOW: the MCP server scrubs key variables from its environment
+    // right after this returns.
+    const payerKey = resolvePayerKey(opts?.env ?? process.env);
+    if (!payerKey) {
+      throw new AgentKVError(
+        "AGENTKV_TOPOFF=key needs a payer wallet: set AGENTKV_PAYER_KEY ('agentkv wallet new' " +
+          "generates a key); there is no local wallet.json to fall back to",
+        "invalid_config",
+        0,
+      );
     }
     return new AgentKV({
       ...base,
       accountKey,
       encryptionKey,
+      prepay: { watermark: cfg.prepayWatermarkUsd ?? 0.5, topoff },
+      topoffPayer: keyTopoffPayer({
+        endpoint: cfg.endpoint,
+        network: cfg.network,
+        encryptionKey,
+        payer: privateKeyToAccount(payerKey),
+      }),
       bootstrap,
-      ...(opInlinePayer ? { opInlinePayer } : {}),
     });
   }
 
-  // AGENTKV_TOPOFF / AGENTKV_INLINE / AGENTKV_BOOTSTRAP are account-key-mode only: wallet
+  // AGENTKV_TOPOFF / AGENTKV_BOOTSTRAP are account-key-mode only: wallet
   // mode signs its own x402 payments (challenges and top-offs alike) and already pays
   // through any 402 on retry, so a bootstrap opt-in has nothing to gate.
   if (
     cfg.topoff !== undefined ||
     cfg.prepayWatermarkUsd !== undefined ||
     cfg.prepayTopoffUsd !== undefined ||
-    cfg.inline !== undefined ||
     cfg.bootstrap !== undefined
   ) {
     throw new AgentKVError(
-      "AGENTKV_TOPOFF / AGENTKV_PREPAY_* / AGENTKV_INLINE / AGENTKV_BOOTSTRAP apply to account-key mode only (wallet mode pays its own top-offs)",
+      "AGENTKV_TOPOFF / AGENTKV_PREPAY_* / AGENTKV_BOOTSTRAP apply to account-key mode only (wallet mode pays its own top-offs)",
       "invalid_config",
       0,
     );
