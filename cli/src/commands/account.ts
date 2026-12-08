@@ -2,46 +2,9 @@ import { AgentKV, isAccountKeyFormat } from "@agentkv/client";
 import { privateKeyToAccount } from "viem/accounts";
 import { parseFlags } from "../args";
 import { readConfigFile, resolveConfig } from "../config";
-import {
-  accountPath,
-  createStoredAccount,
-  getOrCreateStoredWallet,
-  peekStoredAccount,
-  peekStoredWallet,
-} from "../keystore";
+import { accountPath, createStoredAccount, peekStoredAccount } from "../keystore";
 import { EXIT, printError, printJson, type Writer } from "../output";
-
-const PAYER_KEY_RE = /^0x[0-9a-fA-F]{64}$/;
-
-/**
- * Resolve the PAYER private key that funds an account deposit, deliberately
- * INDEPENDENT of the configured account (the owner). Precedence:
- *   AGENTKV_PAYER_KEY  >  AGENTKV_PRIVATE_KEY  >  wallet.json
- * There is deliberately NO flag for this: argv is readable by other processes
- * (`ps`, /proc/<pid>/cmdline) and is written to shell history, so key material
- * only ever arrives via the environment or the local keystore.
- * The first NON-EMPTY source is authoritative: if it is malformed we THROW rather
- * than silently fall through to a different wallet (a typo'd payer key must not
- * quietly spend from wallet.json). The stored wallet is used ONLY if it already
- * exists — funding never auto-provisions a (brand-new, empty) wallet. Returns
- * undefined when no payer is resolvable. The raw key is never logged.
- */
-function resolvePayerKey(env: NodeJS.ProcessEnv): `0x${string}` | undefined {
-  const explicit = env.AGENTKV_PAYER_KEY?.trim() || env.AGENTKV_PRIVATE_KEY?.trim() || "";
-  if (explicit) {
-    if (!PAYER_KEY_RE.test(explicit)) {
-      throw new Error(
-        "payer key must be a 0x-prefixed 32-byte hex private key " +
-          "(from AGENTKV_PAYER_KEY / AGENTKV_PRIVATE_KEY)",
-      );
-    }
-    return explicit as `0x${string}`;
-  }
-  // Stored wallet.json — only if it ALREADY exists (peek returns null otherwise), so
-  // funding never mints a fresh, unfunded wallet as a side effect.
-  if (peekStoredWallet(env)) return getOrCreateStoredWallet(env).privateKey;
-  return undefined;
-}
+import { resolvePayerKey } from "../payerKey";
 
 // `agentkv account` — opt-in account-key mode for MANAGED wallets that cannot sign
 // (e.g. awal). An account authenticates with an opaque `ak_…` bearer token + a LOCAL

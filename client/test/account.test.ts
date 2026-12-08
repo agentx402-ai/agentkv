@@ -401,6 +401,33 @@ describe("AgentKV.fundAccount (payer funds, bearer owns)", () => {
     expect(decoded.payload.authorization.nonce).toBe(nonceFromIdempotencyKey(idem as string));
   });
 
+  // The double-charge guard the CLI's key top-up relies on: a retry of the PAID
+  // request must be the same payment, so the server can dedupe it.
+  it("fundAccount reuses its Idempotency-Key and payment across a transient retry", async () => {
+    const kv = new AgentKV({ accountKey: AK, encryptionKey: ENC_A, endpoint: ENDPOINT });
+    const seen: Headers[] = [];
+    let paidAttempts = 0;
+    vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      seen.push(h);
+      if (!h.get("PAYMENT-SIGNATURE")) {
+        return new Response(JSON.stringify({ code: "payment_required" }), {
+          status: 402,
+          headers: { "PAYMENT-REQUIRED": depositChallenge() },
+        });
+      }
+      paidAttempts += 1;
+      if (paidAttempts === 1) return new Response("unavailable", { status: 503 });
+      return new Response(JSON.stringify({ credits_added: 10000, balance: 10000 }));
+    });
+
+    await kv.fundAccount(PAYER_PK, 1);
+
+    expect(seen).toHaveLength(3);
+    expect(new Set(seen.map((h) => h.get("Idempotency-Key"))).size).toBe(1);
+    expect(seen[2].get("PAYMENT-SIGNATURE")).toBe(seen[1].get("PAYMENT-SIGNATURE"));
+  });
+
   it("accepts a raw 0x private-key string as the payer (builds the viem account internally)", async () => {
     const kv = new AgentKV({ accountKey: AK, encryptionKey: ENC_A, endpoint: ENDPOINT });
     const calls = mockDepositFetch();
