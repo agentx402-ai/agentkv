@@ -1,5 +1,5 @@
 // client/src/index.ts
-export const VERSION = "0.4.3";
+export const VERSION = "0.5.0";
 
 import { assertFiniteUsd, fetchWithRetry, SpendLedger } from "@agentx402-ai/core";
 import { getAddress, hexToBytes } from "viem";

@@ -4,6 +4,26 @@ All notable changes to AgentKV are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] — 2026-12-08
+
+Coinbase ends support for AWAL on 2027-01-15. This release removes it.
+
+### Removed (breaking)
+
+- **`AGENTKV_TOPOFF=awal`** is now an `invalid_config` error. Use `AGENTKV_TOPOFF=key` and set
+  `AGENTKV_PAYER_KEY` (or rely on an existing local wallet).
+- **`AGENTKV_INLINE`** is removed, and any value is an `invalid_config` error. Use wallet mode,
+  which pays per call, or `AGENTKV_TOPOFF=key`. The SDK's `opInlinePayer` hook is unchanged.
+
+### Added
+
+- **`AGENTKV_TOPOFF=key`**: automatic account top-up signed with a private key (`AGENTKV_PAYER_KEY`,
+  then `AGENTKV_PRIVATE_KEY`, then the stored wallet). Each top-up deposits exactly
+  `AGENTKV_PREPAY_TOPOFF`, which must be a whole number of dollars.
+- `agentkv_wallet_address` and `agentkv account show` report the paying wallet's `payerAddress` in
+  account-key mode.
+- Guide for funding the paying wallet from Coinbase Wallet MCP.
+
 ## [0.4.3] — 2026-08-22
 
 ### Changed
