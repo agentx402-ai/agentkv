@@ -500,7 +500,7 @@ export function buildMcpServer(
           "Kill the command after this many ms (default 120000; values ≤0 use the default)",
         ),
       extra_env: z
-        .record(z.string())
+        .record(z.string(), z.string())
         .optional()
         .describe("Additional NON-secret env vars to set for the child process"),
       idempotency_key: z.string().optional().describe("Stable key for exactly-once retried reads"),

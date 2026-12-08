@@ -32,6 +32,12 @@ Coinbase ends support for AWAL on 2027-01-15. This release removes it.
   account-key mode.
 - Guide for funding the paying wallet from Coinbase Wallet MCP.
 
+### Dependencies
+
+- Security updates, including `@x402/core` and `@x402/evm` 2.33.0, `viem` 2.58.10 and the MCP SDK
+  1.32.2. The CLI now requires `zod` 4. MCP tool input schemas no longer declare
+  `additionalProperties: false`; extra arguments are ignored, as before.
+
 ## [0.4.3] — 2026-08-22
 
 ### Changed
